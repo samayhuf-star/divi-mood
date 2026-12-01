@@ -13,12 +13,12 @@ import Settings from './src/screens/Settings';
 import Paywall from './src/screens/Paywall';
 import { C, cardShadow, serif } from './src/theme';
 import PersonForm from './src/components/PersonForm';
-import LaunchSplash from './src/components/LaunchSplash';
 import MoodPicker from './src/components/MoodPicker';
 import TipsSheet from './src/components/TipsSheet';
 import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src/components/Icons';
 import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
-import { cycleInfoFor, expectedMood, todayStr, type MoodLevel } from './src/engine/cycle';
+import { todayStr } from './src/engine/cycle';
+import { shouldShowPastelOnboarding } from './src/engine/onboardingFlow';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
 
@@ -32,10 +32,9 @@ const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.Reac
 ];
 
 function Root() {
-  const { ready, onboarded, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood } = useStore();
+  const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood } = useStore();
   const [alertsOn] = useAlertSetting();
   const [tipsOn, setTipsOn] = useTipSetting();
-  const [splash, setSplash] = useState(true);
   const [adding, setAdding] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [slots, setSlots] = useState(Platform.OS === 'web' ? 99 : 1);
@@ -90,10 +89,8 @@ function Root() {
   };
   const restore = async () => { if (await restorePurchases()) setPremium(true); };
 
-  const act = profiles.find((p) => p.id === activeId) ?? profiles[0];
-  const info = act ? cycleInfoFor(todayStr(), startsFromFlows(act.flows), act.settings) : null;
-  const todayLevel: MoodLevel = act?.moods[todayStr()] ?? (info ? expectedMood(info.phase) : 4);
   const header = { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };
+  const showOnboarding = shouldShowPastelOnboarding({ onboardingVersion });
 
   if (!ready) {
     return (
@@ -102,10 +99,10 @@ function Root() {
       </LinearGradient>
     );
   }
-  if (!onboarded) {
+  if (showOnboarding) {
     return (
       <>
-        <Onboarding onDone={(wantsPremium) => { if (wantsPremium) setPaywall(true); }} />
+        <Onboarding introOnly={onboarded && profiles.length > 0} onDone={(wantsPremium) => { if (wantsPremium) setPaywall(true); }} />
         <Paywall visible={paywall} onClose={() => setPaywall(false)} onChanged={refreshPurchases} />
       </>
     );
@@ -137,7 +134,6 @@ function Root() {
   return (
     <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} locations={[0, 0.55, 1]} style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        {splash && act && <LaunchSplash level={todayLevel} who={act.mode === 'self' ? 'You are' : act.name} onDone={() => setSplash(false)} />}
         {body}
       </SafeAreaView>
       {!restarting && !adding && (

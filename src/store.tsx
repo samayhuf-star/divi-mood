@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, type CycleSettings, type DateStr, type MoodLevel, add
 import type { Flow } from './theme';
 import { cancelAllMoodAlerts, clearTipPreference } from './notifications';
 import { DATA_KEY, freshData, migrate, RESET_KEYS, type StoredData } from './engine/persist';
+import { PASTEL_ONBOARDING_VERSION, markPastelOnboarding } from './engine/onboardingFlow';
 
 // All data lives on the device only. No account, no server, nothing shared.
 export type Mode = 'self' | 'partner'; // self = own cycle, partner = someone else's mood forecast from what the user enters
@@ -36,6 +37,7 @@ export interface NewPerson {
 interface Ctx {
   ready: boolean;
   onboarded: boolean;
+  onboardingVersion: number;
   profiles: Profile[];
   activeId: string;
   // active profile, flattened so screens stay simple
@@ -57,6 +59,8 @@ interface Ctx {
   restartProfile: (id: string, p: NewPerson) => void;
   renameProfile: (id: string, name: string) => void;
   finishOnboarding: (p: NewPerson) => void;
+  /** Records the pastel intro without replacing moods, cycles, journal, or people. */
+  completePastelOnboarding: () => void;
   acceptDisclaimer: () => void;
   wipe: () => void;
 }
@@ -128,6 +132,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return {
       ready,
       onboarded: data.onboarded,
+      onboardingVersion: data.onboardingVersion ?? 0,
       profiles: data.profiles,
       activeId: active?.id ?? '',
       name: active?.name ?? '',
@@ -160,7 +165,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         profiles: d.profiles.map((p) => (p.id === id ? { ...makeProfile({ ...np, mode: p.mode }), id: p.id } : p)),
       })),
       renameProfile: (id, name) => update((d) => ({ ...d, profiles: d.profiles.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)) })),
-      finishOnboarding: (np) => update((d) => { const pr = makeProfile(np); return { ...d, onboarded: true, profiles: [pr], activeId: pr.id }; }),
+      finishOnboarding: (np) => update((d) => { const pr = makeProfile(np); return { ...d, onboarded: true, onboardingVersion: PASTEL_ONBOARDING_VERSION, profiles: [pr], activeId: pr.id }; }),
+      completePastelOnboarding: () => update((d) => markPastelOnboarding(d)),
       acceptDisclaimer: () => update((d) => ({ ...d, disclaimerAccepted: true })),
       wipe: () => {
         clearTipPreference();

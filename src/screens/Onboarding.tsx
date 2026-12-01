@@ -8,6 +8,10 @@ import { Sparkle } from '../components/Icons';
 import PersonForm from '../components/PersonForm';
 import { C, ESTIMATE, cardShadow, serif } from '../theme';
 import { useStore, type Mode, type NewPerson } from '../store';
+import { PASTEL_SLIDES, onboardingView, type OnboardingSlide } from '../engine/onboardingFlow';
+import type { MoodLevel } from '../engine/cycle';
+
+const LEVEL: Record<OnboardingSlide['id'], MoodLevel> = { meet: 4, moods: 5, cycle: 3 };
 
 const Pill = ({ label, onPress, pale, ghost }: { label: string; onPress: () => void; pale?: boolean; ghost?: boolean }) => (
   <SpringPress block onPress={onPress} accessibilityLabel={label} style={[s.btn, pale && s.pale, ghost && s.ghost]}>
@@ -15,13 +19,20 @@ const Pill = ({ label, onPress, pale, ghost }: { label: string; onPress: () => v
   </SpringPress>
 );
 
-export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean) => void }) {
-  const { finishOnboarding, acceptDisclaimer } = useStore();
+export default function Onboarding({ introOnly, onDone }: { introOnly?: boolean; onDone: (wantsPremium: boolean) => void }) {
+  const { finishOnboarding, acceptDisclaimer, completePastelOnboarding } = useStore();
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<Mode>('self');
   const [person, setPerson] = useState<NewPerson | null>(null);
   const { width, height } = useWindowDimensions();
-  const peng = Math.min(width * 0.62, height * 0.38, 280);
+  const peng = Math.min(width * 0.62, height * 0.34, 260);
+  const view = onboardingView(step, !!introOnly);
+
+  const finishIntro = () => {
+    acceptDisclaimer();
+    completePastelOnboarding();
+    onDone(false);
+  };
 
   const finish = (premium: boolean) => {
     if (!person) return;
@@ -30,7 +41,9 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
     onDone(premium);
   };
 
-  if (step === 0) {
+  if (view.kind === 'slide') {
+    const slide = PASTEL_SLIDES[Math.min(step, PASTEL_SLIDES.length - 1)];
+    const last = !!introOnly && step >= PASTEL_SLIDES.length - 1;
     return (
       <LinearGradient colors={['#E4EEF8', '#EEF3FB', '#F7F3FB']} style={{ flex: 1 }}>
         <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
@@ -41,23 +54,31 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
           <View style={s.hero}>
             <View style={{ width: peng * 1.15, height: peng * 1.05, alignItems: 'center', justifyContent: 'center' }}>
               <GlowOrbs width={peng * 1.15} height={peng} />
-              <Penguin level={4} size={peng} />
+              <Penguin level={LEVEL[slide.id]} size={peng} />
             </View>
-            <Text style={s.h1}>Meet Divi</Text>
-            <Text style={s.lead}>Your gentle companion for moods and cycles</Text>
+            <Text style={s.h1}>{view.title}</Text>
+            <Text style={s.lead}>{view.body}</Text>
+            <View style={s.dots}>
+              {PASTEL_SLIDES.map((item, i) => <View key={item.id} style={[s.dot, i === Math.min(step, PASTEL_SLIDES.length - 1) && s.dotOn]} />)}
+            </View>
           </View>
-          <Pill label="Get started  →" pale onPress={() => setStep(1)} />
+          <Pill
+            label={last ? 'Get started  →' : `${view.cta}${slide.id === 'meet' ? '  →' : ''}`}
+            pale
+            onPress={() => { if (last) finishIntro(); else setStep(step + 1); }}
+          />
+          {step > 0 && <Pill label="Back" ghost onPress={() => setStep(step - 1)} />}
         </SafeAreaView>
       </LinearGradient>
     );
   }
 
-  if (step === 1) {
+  if (view.kind === 'who') {
     return (
       <Frame>
         <View style={{ flex: 1, justifyContent: 'center' }}>
-          <Text style={s.h1}>Who is this for?</Text>
-          <Text style={s.lead}>Start with one person. You can add more later, each with their own penguin.</Text>
+          <Text style={s.h1}>{view.title}</Text>
+          <Text style={s.lead}>{view.body}</Text>
           <Pressable style={[s.choice, mode === 'self' && s.choiceOn]} onPress={() => setMode('self')}>
             <Text style={s.choiceTitle}>My own cycle</Text>
             <Text style={s.choiceSub}>Log period, flow, and mood. See gentle cycle estimates.</Text>
@@ -67,17 +88,18 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
             <Text style={s.choiceSub}>Answer a few questions. Their penguin shows a likely mood.</Text>
           </Pressable>
         </View>
-        <Pill label="Continue" pale onPress={() => setStep(2)} />
+        <Pill label={view.cta} pale onPress={() => setStep(step + 1)} />
+        <Pill label="Back" ghost onPress={() => setStep(step - 1)} />
       </Frame>
     );
   }
 
-  if (step === 2) {
+  if (view.kind === 'setup') {
     return (
       <Frame>
-        <Text style={[s.h1, { fontSize: 30 }]}>{mode === 'partner' ? 'A few quick questions' : 'Set up your cycle'}</Text>
-        <Text style={s.lead}>Rough answers are fine. Divi settles in as you log real days.</Text>
-        <PersonForm key={mode} mode={mode} submitLabel="Continue" onSubmit={(p) => { setPerson(p); setStep(3); }} />
+        <Text style={[s.h1, { fontSize: 30 }]}>{mode === 'partner' ? 'A few quick questions' : view.title}</Text>
+        <Text style={s.lead}>{view.body}</Text>
+        <PersonForm key={mode} mode={mode} submitLabel="Continue" onSubmit={(p) => { setPerson(p); setStep(step + 1); }} />
       </Frame>
     );
   }
@@ -85,7 +107,7 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
   const partner = mode === 'partner';
   const rows = partner
     ? [
-        ['Free forever', "Today's mood, the cycle calendar, and logging how they really felt."],
+        ['Free forever', 'Today’s mood, the cycle calendar, and logging how they really felt.'],
         ['Divi Plus', 'A 7-day mood forecast with a simple note for each day. 7-day free trial.'],
         ['More people', 'Add more people, each with their own penguin. Each extra person is a small monthly add-on.'],
       ]
@@ -98,7 +120,7 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
   return (
     <Frame>
       <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
-        <Text style={s.h1}>What you get</Text>
+        <Text style={s.h1}>{view.title}</Text>
         <View style={[s.card, cardShadow]}>
           {rows.map(([t, b]) => (
             <View key={t} style={{ marginBottom: 14 }}>
@@ -136,8 +158,11 @@ const s = StyleSheet.create({
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6 },
   brand: { color: C.sub, fontSize: 16, fontWeight: '600' },
   hero: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  h1: { ...serif, fontSize: 40, color: C.ink, textAlign: 'center' },
+  h1: { ...serif, fontSize: 36, color: C.ink, textAlign: 'center' },
   lead: { color: C.sub, fontSize: 16, textAlign: 'center', marginTop: 10, lineHeight: 22, paddingHorizontal: 12 },
+  dots: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#D5DEEE' },
+  dotOn: { backgroundColor: C.solid, width: 22 },
   btn: { backgroundColor: C.solid, borderRadius: 28, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
   pale: { backgroundColor: C.cta },
   ghost: { backgroundColor: 'transparent' },
