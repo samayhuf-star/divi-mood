@@ -24,12 +24,18 @@ export interface StoredProfile {
 export interface StoredData {
   onboarded: boolean;
   disclaimerAccepted: boolean;
+  /** 2 once the pastel intro has been finished. Missing or 0 means it still needs to show. */
+  onboardingVersion: number;
   profiles: StoredProfile[];
   activeId: string;
 }
 
 export function freshData(): StoredData {
-  return { onboarded: false, disclaimerAccepted: false, profiles: [], activeId: '' };
+  return { onboarded: false, disclaimerAccepted: false, onboardingVersion: 0, profiles: [], activeId: '' };
+}
+
+function versionOf(data: { onboardingVersion?: unknown }): number {
+  return typeof data.onboardingVersion === 'number' ? data.onboardingVersion : 0;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -58,6 +64,7 @@ export function migrate(raw: unknown): StoredData {
     return {
       onboarded: !!data.onboarded && profiles.length > 0,
       disclaimerAccepted: !!data.disclaimerAccepted,
+      onboardingVersion: versionOf(data),
       profiles,
       activeId,
     };
@@ -75,7 +82,7 @@ export function migrate(raw: unknown): StoredData {
       },
       'self',
     );
-    return { onboarded: true, disclaimerAccepted: !!data.disclaimerAccepted, profiles: [profile], activeId: profile.id };
+    return { onboarded: true, disclaimerAccepted: !!data.disclaimerAccepted, onboardingVersion: versionOf(data), profiles: [profile], activeId: profile.id };
   }
   return freshData();
 }

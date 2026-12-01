@@ -54,6 +54,6 @@ describe('local data compatibility', () => {
 describe('reset', () => {
   it('clears the data and tips keys and returns a fresh onboarding state', () => {
     expect(RESET_KEYS).toEqual([DATA_KEY, TIPS_KEY]);
-    expect(freshData()).toEqual({ onboarded: false, disclaimerAccepted: false, profiles: [], activeId: '' });
+    expect(freshData()).toEqual({ onboarded: false, disclaimerAccepted: false, onboardingVersion: 0, profiles: [], activeId: '' });
   });
 });
