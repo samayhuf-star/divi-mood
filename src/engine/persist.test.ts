@@ -1,0 +1,59 @@
+import { freshData, migrate, RESET_KEYS, DATA_KEY, TIPS_KEY } from './persist';
+
+describe('local data compatibility', () => {
+  it('keeps a 1.0.0 single-person save: moods, cycle logs, and settings', () => {
+    const saved = migrate({
+      onboarded: true,
+      disclaimerAccepted: true,
+      mode: 'partner',
+      irregular: true,
+      flows: { '2026-04-02': 'medium', '2026-04-03': 'light' },
+      moods: { '2026-04-04': 6, '2026-04-05': 1 },
+      settings: { cycleLength: 30, periodLength: 4, lutealLength: 14 },
+    });
+    expect(saved.onboarded).toBe(true);
+    expect(saved.disclaimerAccepted).toBe(true);
+    expect(saved.profiles).toHaveLength(1);
+    const p = saved.profiles[0];
+    expect(p.mode).toBe('partner');
+    expect(p.name).toBe('Wifey');
+    expect(p.irregular).toBe(true);
+    expect(p.flows['2026-04-02']).toBe('medium');
+    expect(p.moods['2026-04-05']).toBe(1);
+    expect(p.settings.cycleLength).toBe(30);
+    expect(p.settings.periodLength).toBe(4);
+    expect(p.notes).toEqual({});
+    expect(saved.activeId).toBe(p.id);
+  });
+
+  it('keeps profile saves, including journal notes and the active person', () => {
+    const saved = migrate({
+      onboarded: true,
+      disclaimerAccepted: true,
+      activeId: 'b',
+      profiles: [
+        { id: 'a', name: 'Me', mode: 'self', irregular: false, flows: { '2026-01-01': 'heavy' }, moods: { '2026-01-02': 4 }, settings: { cycleLength: 28, periodLength: 5, lutealLength: 14 } },
+        { id: 'b', name: 'Alex', mode: 'partner', irregular: false, flows: {}, moods: { '2026-02-02': 2 }, notes: { '2026-02-02': 'Quiet day' }, settings: { cycleLength: 27, periodLength: 3, lutealLength: 14 } },
+      ],
+    });
+    expect(saved.activeId).toBe('b');
+    expect(saved.profiles[0].flows['2026-01-01']).toBe('heavy');
+    expect(saved.profiles[0].notes).toEqual({});
+    expect(saved.profiles[1].notes['2026-02-02']).toBe('Quiet day');
+    expect(saved.profiles[1].moods['2026-02-02']).toBe(2);
+    expect(saved.profiles[1].settings.cycleLength).toBe(27);
+  });
+
+  it('starts fresh when storage is empty or corrupt', () => {
+    expect(migrate(null)).toEqual(freshData());
+    expect(migrate('nope')).toEqual(freshData());
+    expect(migrate({ onboarded: false })).toEqual(freshData());
+  });
+});
+
+describe('reset', () => {
+  it('clears the data and tips keys and returns a fresh onboarding state', () => {
+    expect(RESET_KEYS).toEqual([DATA_KEY, TIPS_KEY]);
+    expect(freshData()).toEqual({ onboarded: false, disclaimerAccepted: false, profiles: [], activeId: '' });
+  });
+});

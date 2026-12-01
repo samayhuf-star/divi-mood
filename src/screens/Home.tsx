@@ -1,187 +1,157 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import HistoryCalendar from '../components/HistoryCalendar';
-import Calendar from '../components/Calendar';
-import Penguin from '../components/Penguin';
-import DayInfo from '../components/DayInfo';
-import RiskMeter from '../components/RiskMeter';
-import { C, FLOWS, RISK_COLORS } from '../theme';
-import { MOODS, cycleInfoFor, expectedMood, moodName, pregnancyRisk, todayStr, type MoodLevel } from '../engine/cycle';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import HomeScene from '../components/HomeScene';
+import { HeaderActions } from '../components/HeaderActions';
+import { Flower } from '../components/Icons';
+import { SpringPress } from '../motion';
+import { C, ESTIMATE, cardShadow, serif } from '../theme';
+import { MOODS, PHASE_BLURB, PHASE_LABEL, cycleInfoFor, expectedMood, phaseSpan, todayStr, type MoodLevel } from '../engine/cycle';
 import { useStore } from '../store';
 import { useMoodSounds } from '../sound';
+import { greeting, weekdayLetters } from '../format';
+import { MOOD_STYLE } from '../moodStyle';
 import ShareScreen from './ShareScreen';
-import MessageIdeas from '../components/MessageIdeas';
-import DoctorSummary from '../components/DoctorSummary';
 import { lateStatus } from '../engine/late';
 
-
-export default function Home({ premium, onUnlock, onAddPerson, onRestart }: { premium: boolean; onUnlock: () => void; onAddPerson: () => void; onRestart: () => void }) {
-  const { periodStarts, flows, moods, settings, setFlow, setMood, mode, name, profiles, activeId, switchProfile } = useStore();
-  const partner = mode === 'partner';
-  const [selected, setSelected] = useState(todayStr());
-  const [month, setMonth] = useState(todayStr());
-  const [expanded, setExpanded] = useState(true); // calendar open or minimised (minimised = big Divi)
-  const [histOpen, setHistOpen] = useState(false);
-  const [box, setBox] = useState({ w: 0, h: 0 });
-
-  const info = cycleInfoFor(selected, periodStarts, settings);
-  const risk = pregnancyRisk(selected, periodStarts, settings);
-  const logged = moods[selected];
-  const face: MoodLevel = logged ?? (info ? expectedMood(info.phase) : 3);
-  const isFuture = selected > todayStr();
-
-  // each mood has its own sound: plays whenever the penguin's mood changes (new mood, other day, other person)
+export default function Home({
+  tipsOn, onTips, onInvite, onCalendar, onMood,
+}: {
+  tipsOn: boolean;
+  onTips: () => void;
+  onInvite: () => void;
+  onCalendar: () => void;
+  onMood: () => void;
+}) {
+  const { periodStarts, moods, settings, name, mode, profiles, activeId, switchProfile } = useStore();
+  const today = todayStr();
+  const logged = moods[today];
+  const info = cycleInfoFor(today, periodStarts, settings);
+  const face: MoodLevel = logged ?? (info ? expectedMood(info.phase) : 4);
+  const look = MOOD_STYLE[face];
+  const mood = MOODS.find((m) => m.level === face)!;
   const play = useMoodSounds();
   const [pulse, setPulse] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
-  const [ideasOpen, setIdeasOpen] = useState(false);
-  const [docOpen, setDocOpen] = useState(false);
-  const late = lateStatus(todayStr(), periodStarts, settings);
-  const todayInfo = cycleInfoFor(todayStr(), periodStarts, settings);
   const first = useRef(true);
+  const { height, width } = useWindowDimensions();
+  const peng = Math.min(width * 0.56, height < 700 ? 168 : height * 0.28, 250);
+  const late = lateStatus(today, periodStarts, settings);
+  const week = weekdayLetters();
+  const span = info ? phaseSpan(info, settings.periodLength) : null;
+
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     play(face);
     setPulse((n) => n + 1);
   }, [face, activeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Divi fills the space between the caption row and the buttons, so nothing can overlap her
-  const pengSize = Math.max(110, Math.min(box.h - 4, box.w, 420));
-  const nextPerson = () => {
-    const i = profiles.findIndex((p) => p.id === activeId);
-    switchProfile(profiles[(i + 1) % profiles.length].id);
-  };
-
   return (
     <View style={{ flex: 1 }}>
       <ShareScreen visible={shareOpen} who={mode === 'self' ? 'You are' : name} level={face} onClose={() => setShareOpen(false)} />
-      <MessageIdeas visible={ideasOpen} phase={(todayInfo ?? info)?.phase ?? 'follicular'} partner={partner} onClose={() => setIdeasOpen(false)} />
-      <DoctorSummary visible={docOpen} name={name} starts={periodStarts} flows={flows} settings={settings} onClose={() => setDocOpen(false)} />
-      <HistoryCalendar visible={histOpen} starts={periodStarts} flows={flows} settings={settings} onPick={(d) => { setSelected(d); setMonth(d); setExpanded(true); setHistOpen(false); }} onClose={() => setHistOpen(false)} />
-
-      {expanded ? (
+      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         <View style={s.top}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
+          <Text style={s.hello} numberOfLines={1}>{greeting()}  ♡</Text>
+          <HeaderActions tipsOn={tipsOn} onTips={onTips} onInvite={onInvite} />
+        </View>
+        {profiles.length > 1 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
             {profiles.map((p) => (
               <Pressable key={p.id} onPress={() => switchProfile(p.id)} style={[s.who, p.id === activeId && s.whoOn]} accessibilityLabel={`Switch to ${p.name}`}>
-                <Text style={[s.whoTxt, p.id === activeId && { color: '#fff' }]}>🐧 {p.name}</Text>
+                <Text style={[s.whoTxt, p.id === activeId && { color: '#fff' }]} numberOfLines={1}>{p.name}</Text>
               </Pressable>
             ))}
-            <Pressable onPress={onAddPerson} style={s.who} accessibilityLabel="Add person"><Text style={s.whoTxt}>＋ Add person</Text></Pressable>
           </ScrollView>
-          {late?.late && (
-            <Pressable style={s.late} onPress={() => setDocOpen(true)} accessibilityLabel="Period late, open summary">
-              <Text style={s.lateTxt}>⏰ {partner ? `${name}\u2019s` : 'Your'} period is {late.daysLate} days late · Tap for summary</Text>
-            </Pressable>
-          )}
-          <Calendar month={month} onMonth={setMonth} selected={selected} onSelect={setSelected} starts={periodStarts} flows={flows} settings={settings} onCollapse={() => setExpanded(false)} />
-          <DayInfo date={selected} starts={periodStarts} settings={settings} partner={partner} />
+        )}
+        {late?.late && (
+          <View style={s.late}>
+            <Text style={s.lateTxt}>About {late.daysLate} days past the estimated date. {ESTIMATE}</Text>
+          </View>
+        )}
+        <Pressable style={s.scene} onPress={() => { play(face); setPulse((n) => n + 1); }} accessibilityLabel="Divi">
+          <HomeScene level={face} size={peng} pulse={pulse} />
+        </Pressable>
+        <View style={s.moodRow}>
+          <Text style={s.mood} numberOfLines={1}>{mood.name}</Text>
+          <Text style={s.wave}>{look.mark}</Text>
         </View>
-      ) : (
-        <View style={s.mini}>
-          <Pressable style={s.icon} onPress={() => setExpanded(true)} accessibilityLabel="Open calendar"><Text style={s.iconTxt}>📅</Text></Pressable>
-          {profiles.length > 1 && <Pressable style={s.icon} onPress={nextPerson} accessibilityLabel="Switch person"><Text style={s.iconTxt}>👥</Text></Pressable>}
-          <Pressable style={s.icon} onPress={onAddPerson} accessibilityLabel="Add person"><Text style={s.iconTxt}>＋</Text></Pressable>
-          {late?.late && <Pressable style={[s.icon, { backgroundColor: '#FFE3E0' }]} onPress={() => setDocOpen(true)} accessibilityLabel="Period late"><Text style={s.iconTxt}>⏰</Text></Pressable>}
-        </View>
-      )}
+        <Text style={s.line}>{look.line}</Text>
+        {!logged && <Text style={s.est}>{info ? `A likely mood for today. ${ESTIMATE}` : 'Log a period to see a likely mood.'}</Text>}
+        <SpringPress block onPress={onMood} accessibilityLabel="How are you feeling?" style={[s.feel, cardShadow]}>
+          <Text style={s.feelTxt}>How are you feeling?</Text>
+          <Text style={s.feelChev}>›</Text>
+        </SpringPress>
+        <Pressable onPress={() => setShareOpen(true)} accessibilityLabel="Share today's mood" style={{ alignSelf: 'center', marginTop: 10 }}>
+          <Text style={s.link}>Share today&apos;s mood</Text>
+        </Pressable>
 
-      <View style={s.bottom}>
-        <View style={s.capRow}>
-          <Text style={s.caption} numberOfLines={1}>{logged ? `${name} · ${moodName(logged)}` : info ? `${name} · likely ${moodName(face)}` : name}</Text>
-          {!expanded && !partner && (
-            <Pressable onPress={premium ? undefined : onUnlock} style={s.riskPill} accessibilityLabel="Pregnancy risk">
-              <Text style={[s.riskPillTxt, premium && risk && { color: RISK_COLORS[risk.level] }]}>{premium && risk ? `Risk: ${risk.label}` : '🔒 Risk'}</Text>
-            </Pressable>
-          )}
-        </View>
-
-        <View style={s.mid}>
-          <Pressable style={s.pengArea} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} onPress={() => { play(face); setPulse((n) => n + 1); }} accessibilityLabel="Tap the penguin">
-            {box.h > 0 && <Penguin level={face} size={pengSize} pulse={pulse} />}
-          </Pressable>
-          {expanded && !partner && (
-            <Pressable style={s.riskChip} onPress={premium ? undefined : onUnlock} accessibilityLabel="Pregnancy risk">
-              <Text style={s.riskTitle}>Pregnancy risk</Text>
-              {premium && risk ? <RiskMeter risk={risk} compact /> : <Text style={{ fontSize: 13, color: C.pink, fontWeight: '800', marginTop: 6 }}>🔒 Plus</Text>}
-            </Pressable>
-          )}
-        </View>
-
-        <View style={s.moodBar} accessibilityLabel="Log mood for the selected day">
-          {MOODS.map((m) => {
-            const on = logged === m.level;
-            return (
-              <Pressable key={m.level} disabled={isFuture} accessibilityLabel={`Log mood ${m.name}`} onPress={() => setMood(selected, on ? null : m.level)} style={[s.moodChip, on && { backgroundColor: m.color, borderColor: m.color }, isFuture && { opacity: 0.4 }]}>
-                <Text style={[s.moodTxt, on && { color: '#fff' }]} numberOfLines={1}>{m.short}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {partner ? (
-          <View style={s.flowBar}>
-            <Pressable disabled={isFuture} onPress={() => setFlow(selected, flows[selected] ? null : 'medium')} style={[s.flow, { paddingHorizontal: 16, paddingVertical: 9 }, flows[selected] && { backgroundColor: C.period }]}>
-              <Text style={[s.flowTxt, { fontSize: 13 }, flows[selected] && { color: '#fff' }]}>
-                {flows[selected] ? '✓ Her period is on this day (tap to undo)' : '🩸 Her period started this day'}
-              </Text>
+        <View style={[s.card, cardShadow]}>
+          <View style={s.cardTop}>
+            <Text style={s.cardTitle}>Your cycle</Text>
+            <Pressable onPress={onCalendar} accessibilityLabel="View calendar" hitSlop={8}>
+              <Text style={s.link}>View calendar  ›</Text>
             </Pressable>
           </View>
-        ) : (
-          <View style={s.flowBar}>
-            <Text style={s.flowLabel}>Flow</Text>
-            {FLOWS.map((f) => {
-              const on = flows[selected] === f.id;
+          <View style={s.phaseRow}>
+            <Flower />
+            <View style={{ flex: 1 }}>
+              <Text style={s.phaseK}>{info ? PHASE_LABEL[info.phase].toUpperCase() : 'CYCLE'}</Text>
+              <Text style={s.phaseD}>{span ? `Days ${span.startDay} – ${span.endDay}` : 'Waiting for a period'}</Text>
+              <Text style={s.phaseS}>{info ? PHASE_BLURB[info.phase] : 'Log a start date and Divi will sketch the month.'}</Text>
+            </View>
+          </View>
+          <View style={s.week}>
+            {week.map((d) => {
+              const on = d.date === today;
               return (
-                <Pressable key={f.id} disabled={isFuture} onPress={() => setFlow(selected, on ? null : f.id)} style={[s.flow, on && { backgroundColor: C.period }]}>
-                  <Text style={[s.flowTxt, on && { color: '#fff' }]}>{'💧'.repeat(f.drops)} {f.name}</Text>
-                </Pressable>
+                <View key={d.date} style={s.weekCol}>
+                  <Text style={s.dow}>{d.letter}</Text>
+                  <View style={[s.day, on && s.dayOn]}>
+                    <Text style={[s.dayTxt, on && { color: '#fff' }]}>{d.day}</Text>
+                  </View>
+                  <View style={[s.dot, on && { backgroundColor: '#F4A8C0' }]} />
+                </View>
               );
             })}
           </View>
-        )}
-
-        <View style={s.actions}>
-          <Pressable style={s.act} onPress={() => setHistOpen(true)} accessibilityLabel="Calendar, past months"><Text style={s.actTxt}>📅 Calendar</Text></Pressable>
-          <Pressable style={s.act} onPress={() => setShareOpen(true)} accessibilityLabel="Share mood"><Text style={s.actTxt}>📤 Share</Text></Pressable>
-          <Pressable style={s.act} onPress={() => setIdeasOpen(true)} accessibilityLabel="Message ideas"><Text style={s.actTxt}>💌 Ideas</Text></Pressable>
-          <Pressable style={[s.act, s.actReset]} onPress={onRestart} accessibilityLabel="Reset and start over"><Text style={[s.actTxt, { color: C.period }]}>🔄 Reset</Text></Pressable>
+          <Text style={s.fine}>{ESTIMATE}</Text>
         </View>
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  who: { backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 2, borderColor: C.pinkSoft },
-  whoOn: { backgroundColor: C.pink, borderColor: C.pink },
-  whoTxt: { fontSize: 13, fontWeight: '800', color: C.ink },
-  top: { paddingHorizontal: 14, paddingTop: 4 },
-  mini: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 2 },
-  icon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.pinkSoft },
-  iconTxt: { fontSize: 17 },
-  bottom: { flex: 1, marginTop: 6, backgroundColor: C.pinkSoft, borderTopLeftRadius: 36, borderTopRightRadius: 36, overflow: 'hidden', paddingTop: 12, paddingBottom: 8 },
-  capRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, gap: 8 },
-  caption: { flex: 1, fontSize: 15, fontWeight: '900', color: C.ink },
-  riskPill: { backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
-  riskPillTxt: { fontSize: 12, fontWeight: '900', color: C.sub },
-  moodBar: { flexDirection: 'row', gap: 4, paddingHorizontal: 12, paddingBottom: 6 },
-  moodChip: { flex: 1, backgroundColor: '#fff', borderRadius: 14, borderWidth: 2, borderColor: C.pinkSoft, paddingVertical: 5, alignItems: 'center' },
-  moodTxt: { fontSize: 11, fontWeight: '800', color: C.ink },
-  mid: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
-  pengArea: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  riskChip: { backgroundColor: '#fff', borderRadius: 18, padding: 8, alignItems: 'center', width: 138 },
-  riskTitle: { fontSize: 11, fontWeight: '800', color: C.sub, textTransform: 'uppercase' },
-  late: { backgroundColor: '#FFE3E0', borderRadius: 14, paddingVertical: 7, paddingHorizontal: 12, marginBottom: 6 },
-  lateTxt: { fontSize: 12, fontWeight: '800', color: '#A3372E' },
-  flowBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, marginBottom: 8 },
-  flowLabel: { fontSize: 11, fontWeight: '800', color: C.ink },
-  flow: { backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 8, paddingVertical: 6 },
-  flowTxt: { fontSize: 11, fontWeight: '700', color: C.ink },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
-  act: { backgroundColor: C.pink, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 18 },
-  actReset: { backgroundColor: '#fff' },
-  actTxt: { color: '#fff', fontWeight: '900', fontSize: 12 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 18 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6 },
+  hello: { ...serif, fontSize: 28, color: C.ink, flex: 1, marginRight: 8 },
+  who: { backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  whoOn: { backgroundColor: C.solid },
+  whoTxt: { fontWeight: '700', color: C.ink, fontSize: 13 },
+  late: { backgroundColor: '#FDE8EE', borderRadius: 14, padding: 10, marginBottom: 6 },
+  lateTxt: { color: '#8E4A5C', fontWeight: '700', fontSize: 13, lineHeight: 18 },
+  scene: { alignItems: 'center', marginTop: 4 },
+  moodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 4 },
+  mood: { ...serif, fontSize: 34, color: C.ink, flexShrink: 1 },
+  wave: { fontSize: 22, color: C.sub },
+  line: { textAlign: 'center', color: C.sub, fontSize: 16, marginTop: 4 },
+  est: { textAlign: 'center', color: C.sub, fontSize: 12, marginTop: 4, paddingHorizontal: 12 },
+  feel: { marginTop: 16, backgroundColor: '#fff', borderRadius: 28, paddingVertical: 16, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  feelTxt: { color: C.ink, fontSize: 16, fontWeight: '600' },
+  feelChev: { color: C.sub, fontSize: 22, marginTop: -2 },
+  link: { color: C.sub, fontWeight: '600' },
+  card: { marginTop: 14, backgroundColor: '#FBF7FA', borderRadius: 26, padding: 16 },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardTitle: { fontWeight: '700', color: C.ink, fontSize: 16 },
+  phaseRow: { flexDirection: 'row', gap: 12, marginTop: 14, alignItems: 'center' },
+  phaseK: { color: '#D48AA0', fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+  phaseD: { ...serif, fontSize: 20, color: C.ink, marginTop: 2 },
+  phaseS: { color: C.sub, marginTop: 2 },
+  week: { flexDirection: 'row', marginTop: 14 },
+  weekCol: { flex: 1, alignItems: 'center', gap: 6 },
+  dow: { color: C.sub, fontSize: 11, fontWeight: '700' },
+  day: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  dayOn: { backgroundColor: '#F4A8C0' },
+  dayTxt: { color: C.ink, fontWeight: '700', fontSize: 13 },
+  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#F4C2D2' },
+  fine: { color: C.sub, fontSize: 11, marginTop: 10, textAlign: 'center' },
 });
-
-export { RISK_COLORS };

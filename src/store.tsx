@@ -2,7 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_SETTINGS, type CycleSettings, type DateStr, type MoodLevel, addDays, diffDays } from './engine/cycle';
 import type { Flow } from './theme';
-import { cancelAllMoodAlerts } from './notifications';
+import { cancelAllMoodAlerts, clearTipPreference } from './notifications';
+import { DATA_KEY, freshData, migrate, RESET_KEYS, type StoredData } from './engine/persist';
 
 // All data lives on the device only. No account, no server, nothing shared.
 export type Mode = 'self' | 'partner'; // self = own cycle, partner = someone else's mood forecast from what the user enters
@@ -14,17 +15,14 @@ export interface Profile {
   irregular: boolean;
   flows: Record<DateStr, Flow>;
   moods: Record<DateStr, MoodLevel>;
+  notes: Record<DateStr, string>;
   settings: CycleSettings;
 }
 
-interface Data {
-  onboarded: boolean;
-  disclaimerAccepted: boolean;
+interface Data extends StoredData {
   profiles: Profile[];
-  activeId: string;
 }
-const EMPTY: Data = { onboarded: false, disclaimerAccepted: false, profiles: [], activeId: '' };
-const KEY = 'wifeymood.v1';
+const KEY = DATA_KEY;
 
 export interface NewPerson {
   name: string;
@@ -46,10 +44,12 @@ interface Ctx {
   irregular: boolean;
   flows: Record<DateStr, Flow>;
   moods: Record<DateStr, MoodLevel>;
+  notes: Record<DateStr, string>;
   settings: CycleSettings;
   periodStarts: DateStr[];
   setFlow: (d: DateStr, f: Flow | null) => void;
   setMood: (d: DateStr, m: MoodLevel | null) => void;
+  setNote: (d: DateStr, text: string) => void;
   setSettings: (s: Partial<CycleSettings>) => void;
   switchProfile: (id: string) => void;
   addProfile: (p: NewPerson) => void;
@@ -84,37 +84,25 @@ export function makeProfile(p: NewPerson): Profile {
     irregular: p.irregular,
     flows,
     moods: {},
+    notes: {},
     settings: { ...DEFAULT_SETTINGS, cycleLength: p.cycleLength, periodLength: p.periodLength },
   };
 }
 
-/** Upgrades data saved by the first single-person version. */
-function migrate(raw: any): Data {
-  if (raw && Array.isArray(raw.profiles)) return { ...EMPTY, ...raw };
-  if (raw && raw.onboarded) {
-    const pr: Profile = {
-      id: uid(),
-      name: raw.mode === 'partner' ? 'Wifey' : 'Me',
-      mode: raw.mode ?? 'self',
-      irregular: !!raw.irregular,
-      flows: raw.flows ?? {},
-      moods: raw.moods ?? {},
-      settings: raw.settings ?? DEFAULT_SETTINGS,
-    };
-    return { onboarded: true, disclaimerAccepted: !!raw.disclaimerAccepted, profiles: [pr], activeId: pr.id };
-  }
-  return EMPTY;
+/** Upgrades data saved by earlier versions, including 1.0.0 single-person saves. */
+function loadSaved(raw: unknown): Data {
+  return migrate(raw) as Data;
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<Data>(EMPTY);
+  const [data, setData] = useState<Data>(freshData() as Data);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(KEY);
-        if (raw) setData(migrate(JSON.parse(raw)));
+        if (raw) setData(loadSaved(JSON.parse(raw)));
       } catch {
         /* corrupt or unavailable storage: start fresh rather than crash */
       }
@@ -147,10 +135,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       irregular: active?.irregular ?? false,
       flows: active?.flows ?? {},
       moods: active?.moods ?? {},
+      notes: active?.notes ?? {},
       settings: active?.settings ?? DEFAULT_SETTINGS,
       periodStarts: startsFromFlows(active?.flows ?? {}),
       setFlow: (d, f) => patchActive((p) => { const flows = { ...p.flows }; if (f) flows[d] = f; else delete flows[d]; return { ...p, flows }; }),
       setMood: (d, m) => patchActive((p) => { const moods = { ...p.moods }; if (m) moods[d] = m; else delete moods[d]; return { ...p, moods }; }),
+      setNote: (d, text) => patchActive((p) => {
+        const notes = { ...(p.notes ?? {}) };
+        const trimmed = text.trim();
+        if (trimmed) notes[d] = trimmed;
+        else delete notes[d];
+        return { ...p, notes };
+      }),
       setSettings: (s) => patchActive((p) => ({ ...p, settings: { ...p.settings, ...s } })),
       switchProfile: (id) => update((d) => ({ ...d, activeId: id })),
       addProfile: (np) => update((d) => { const pr = makeProfile(np); return { ...d, profiles: [...d.profiles, pr], activeId: pr.id }; }),
@@ -166,7 +162,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       renameProfile: (id, name) => update((d) => ({ ...d, profiles: d.profiles.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)) })),
       finishOnboarding: (np) => update((d) => { const pr = makeProfile(np); return { ...d, onboarded: true, profiles: [pr], activeId: pr.id }; }),
       acceptDisclaimer: () => update((d) => ({ ...d, disclaimerAccepted: true })),
-      wipe: () => { cancelAllMoodAlerts(); update(() => ({ ...EMPTY })); },
+      wipe: () => {
+        clearTipPreference();
+        cancelAllMoodAlerts();
+        RESET_KEYS.forEach((k) => { if (k !== KEY) AsyncStorage.removeItem(k).catch(() => {}); });
+        update(() => freshData() as Data);
+      },
     };
   }, [data, ready, update]);
 

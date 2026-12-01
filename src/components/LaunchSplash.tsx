@@ -42,7 +42,7 @@ export default function LaunchSplash({ level, who, onDone }: { level: MoodLevel;
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { opacity: fade, zIndex: 50 }]}>
-      <LinearGradient colors={['#EFF9F9', '#CDEFEE']} style={s.wrap}>
+      <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} style={s.wrap}>
         <Text style={s.brand}>Divi Mood</Text>
         <Text style={s.cap}>
           {isSelf ? 'You are' : `${who} is`} feeling <Text style={{ color: mood.color }}>{mood.name}</Text> today
@@ -61,12 +61,12 @@ export default function LaunchSplash({ level, who, onDone }: { level: MoodLevel;
 
 const s = StyleSheet.create({
   wrap: { flex: 1, alignItems: 'center', paddingTop: 56, paddingHorizontal: 20, paddingBottom: 28 },
-  brand: { fontSize: 24, fontWeight: '900', color: C.pink, letterSpacing: 0.5 },
-  cap: { fontSize: 18, fontWeight: '800', color: C.ink, textAlign: 'center', marginTop: 6 },
+  brand: { fontSize: 22, fontWeight: '700', color: C.ink, letterSpacing: 0.3 },
+  cap: { fontSize: 16, fontWeight: '600', color: C.sub, textAlign: 'center', marginTop: 6 },
   cardWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: 12, width: '100%' },
-  share: { flex: 1, backgroundColor: '#3B8BFF', borderRadius: 30, height: 56, alignItems: 'center', justifyContent: 'center' },
+  share: { flex: 1, backgroundColor: C.solid, borderRadius: 30, height: 56, alignItems: 'center', justifyContent: 'center' },
   shareTxt: { color: '#fff', fontSize: 18, fontWeight: '800' },
-  cont: { flex: 1, backgroundColor: C.pink, borderRadius: 30, height: 56, alignItems: 'center', justifyContent: 'center' },
-  contTxt: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  cont: { flex: 1, backgroundColor: C.cta, borderRadius: 30, height: 56, alignItems: 'center', justifyContent: 'center' },
+  contTxt: { color: C.ctaText, fontSize: 18, fontWeight: '800' },
 });

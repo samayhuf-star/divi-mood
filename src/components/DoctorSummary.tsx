@@ -13,7 +13,8 @@ export default function DoctorSummary({ visible, name, starts, flows, settings, 
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={s.back}>
         <View style={s.sheet}>
-          <Text style={s.h}>🩺 Doctor summary</Text>
+          <Text style={s.h}>Cycle summary</Text>
+          <Text style={{ color: C.sub, fontSize: 12, marginBottom: 8 }}>General estimates from what you logged. Not medical advice.</Text>
           <ScrollView style={s.box}><Text style={s.txt} selectable>{text}</Text></ScrollView>
           <Pressable style={s.cta} onPress={send} accessibilityLabel="Share summary"><Text style={s.ctaTxt}>Share summary</Text></Pressable>
           <Pressable style={s.close} onPress={onClose}><Text style={s.closeTxt}>Close</Text></Pressable>

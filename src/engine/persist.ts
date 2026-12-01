@@ -1,0 +1,81 @@
+// Local data shape and upgrades. Pure: no React, no AsyncStorage.
+// Version 1.0.0 stored either a single-person blob or `{ profiles: [...] }` under wifeymood.v1.
+
+import { DEFAULT_SETTINGS, type CycleSettings } from './cycle';
+
+export const DATA_KEY = 'wifeymood.v1';
+export const TIPS_KEY = 'wifeymood.tips';
+export const ALERTS_KEY = 'wifeymood.alerts';
+
+/** Keys cleared by Reset so the phone returns to a fresh onboarding state. */
+export const RESET_KEYS = [DATA_KEY, TIPS_KEY] as const;
+
+export interface StoredProfile {
+  id: string;
+  name: string;
+  mode: 'self' | 'partner';
+  irregular: boolean;
+  flows: Record<string, string>;
+  moods: Record<string, number>;
+  notes: Record<string, string>;
+  settings: CycleSettings;
+}
+
+export interface StoredData {
+  onboarded: boolean;
+  disclaimerAccepted: boolean;
+  profiles: StoredProfile[];
+  activeId: string;
+}
+
+export function freshData(): StoredData {
+  return { onboarded: false, disclaimerAccepted: false, profiles: [], activeId: '' };
+}
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function asProfile(raw: any, fallbackMode: 'self' | 'partner'): StoredProfile {
+  const mode = raw?.mode === 'partner' ? 'partner' : raw?.mode === 'self' ? 'self' : fallbackMode;
+  return {
+    id: typeof raw?.id === 'string' && raw.id ? raw.id : uid(),
+    name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name : mode === 'partner' ? 'Wifey' : 'Me',
+    mode,
+    irregular: !!raw?.irregular,
+    flows: raw?.flows && typeof raw.flows === 'object' ? { ...raw.flows } : {},
+    moods: raw?.moods && typeof raw.moods === 'object' ? { ...raw.moods } : {},
+    notes: raw?.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
+    settings: { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) },
+  };
+}
+
+/** Upgrades 1.0.0 single-person saves and passes through later profile saves, including moods, cycle, journal notes, and partner state. */
+export function migrate(raw: unknown): StoredData {
+  if (!raw || typeof raw !== 'object') return freshData();
+  const data = raw as any;
+  if (Array.isArray(data.profiles)) {
+    const profiles = data.profiles.filter((p: unknown) => p && typeof p === 'object').map((p: any) => asProfile(p, 'self'));
+    const activeId = profiles.some((p: StoredProfile) => p.id === data.activeId) ? data.activeId : (profiles[0]?.id ?? '');
+    return {
+      onboarded: !!data.onboarded && profiles.length > 0,
+      disclaimerAccepted: !!data.disclaimerAccepted,
+      profiles,
+      activeId,
+    };
+  }
+  if (data.onboarded) {
+    const profile = asProfile(
+      {
+        name: data.mode === 'partner' ? 'Wifey' : 'Me',
+        mode: data.mode,
+        irregular: data.irregular,
+        flows: data.flows,
+        moods: data.moods,
+        notes: data.notes,
+        settings: data.settings,
+      },
+      'self',
+    );
+    return { onboarded: true, disclaimerAccepted: !!data.disclaimerAccepted, profiles: [profile], activeId: profile.id };
+  }
+  return freshData();
+}

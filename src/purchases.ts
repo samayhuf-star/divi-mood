@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import Purchases from 'react-native-purchases';
+import Purchases, { type PurchasesPackage } from 'react-native-purchases';
 
 // RevenueCat: SDK + RevenueCat's own paywall (react-native-purchases-ui).
 // Set EXPO_PUBLIC_RC_IOS_KEY (public SDK key from the RevenueCat dashboard) and create an entitlement
@@ -102,4 +102,30 @@ export async function openCustomerCenter(): Promise<void> {
     const RevenueCatUI = (await import('react-native-purchases-ui')).default;
     await RevenueCatUI.presentCustomerCenter();
   } catch { /* ignore */ }
+}
+
+/** Offerings for the in-app paywall. Empty when offline or not configured. */
+export async function loadPackages(): Promise<{ packages: PurchasesPackage[]; unavailable: boolean }> {
+  if (!initPurchases()) return { packages: [], unavailable: true };
+  try {
+    const offerings = await Purchases.getOfferings();
+    const packages = Object.values(offerings.all ?? {}).flatMap((o) => o?.availablePackages ?? []);
+    const unique = new Map<string, PurchasesPackage>();
+    for (const p of packages) unique.set(`${p.identifier}:${p.product.identifier}`, p);
+    const list = [...unique.values()];
+    return { packages: list, unavailable: list.length === 0 };
+  } catch {
+    return { packages: [], unavailable: true };
+  }
+}
+
+/** Buys a package. A dismissed sheet or a failed store call returns false. */
+export async function buyPackage(pkg: PurchasesPackage): Promise<boolean> {
+  if (!initPurchases()) return false;
+  try {
+    const { customerInfo } = await Purchases.purchasePackage(pkg);
+    return Object.keys(customerInfo.entitlements.active).length > 0;
+  } catch {
+    return false;
+  }
 }

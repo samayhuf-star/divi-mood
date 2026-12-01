@@ -5,6 +5,9 @@ import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
 import type { MoodLevel } from './engine/cycle';
 import { moodName } from './engine/cycle';
+import { APP_STORE_LINK, shareAppMessage } from './engine/shareCopy';
+
+export { APP_STORE_LINK, shareAppMessage };
 
 export const APP_LINK = 'https://apps.esamay.live/divimood';
 
@@ -82,4 +85,13 @@ export function shareInvite() {
 
 export async function copyLink(): Promise<boolean> {
   try { await Clipboard.setStringAsync(APP_LINK); return true; } catch { return false; }
+}
+
+/** Native share sheet with a warm note and the App Store link. */
+export async function shareApp(): Promise<void> {
+  const message = shareAppMessage();
+  try {
+    if (Platform.OS === 'ios') await Share.share({ message });
+    else await Share.share({ message, url: APP_STORE_LINK });
+  } catch { /* dismissed or unavailable */ }
 }

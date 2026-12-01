@@ -29,10 +29,10 @@ const MoodWidget = (props: Props, environment: WidgetEnvironment) => {
   }
   const small = fam === 'systemSmall';
   return (
-    <VStack spacing={4} modifiers={[containerBackground('#FFF1F5', 'widget')]}>
+    <VStack spacing={4} modifiers={[containerBackground('#E7F0FA', 'widget')]}>
       <Text modifiers={[font({ size: small ? 34 : 44 })]}>{props.emoji}</Text>
-      <Text modifiers={[font({ weight: 'heavy', size: 15 }), foregroundStyle('#3B2A33')]}>{props.mood}</Text>
-      <Text modifiers={[font({ size: 11 }), foregroundStyle('#8A7480')]}>{small ? props.who : `${props.who}: ${props.tip}`}</Text>
+      <Text modifiers={[font({ weight: 'heavy', size: 15 }), foregroundStyle('#1B2744')]}>{props.mood}</Text>
+      <Text modifiers={[font({ size: 11 }), foregroundStyle('#7E8BA3')]}>{small ? props.who : `${props.who}: ${props.tip}`}</Text>
     </VStack>
   );
 };

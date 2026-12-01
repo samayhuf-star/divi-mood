@@ -224,3 +224,43 @@ export const PARTNER_TIPS: Record<Phase, string> = {
   luteal: 'Keep it calm and help around the house.',
   pms: 'Handle with care. Chocolate helps. Never say "calm down".',
 };
+
+export const PHASE_LABEL: Record<Phase, string> = {
+  period: 'Period',
+  follicular: 'Follicular phase',
+  fertile: 'Fertile window',
+  ovulation: 'Ovulation',
+  luteal: 'Luteal phase',
+  pms: 'Late luteal phase',
+};
+
+/** Short wellness line for a phase. A general tendency, not medical advice. */
+export const PHASE_BLURB: Record<Phase, string> = {
+  period: 'A softer stretch. Rest is welcome.',
+  follicular: 'Energy rising, mood steady',
+  fertile: 'Often a more open, social stretch',
+  ovulation: 'Often a brighter day',
+  luteal: 'A calmer, quieter stretch',
+  pms: 'Gentleness goes a long way',
+};
+
+/** Inclusive cycle-day window for the phase of `info`. */
+export function phaseSpan(info: CycleInfo, periodLength: number): { startDay: number; endDay: number } {
+  const ov = info.ovulationDay;
+  const len = info.cycleLength;
+  const periodEnd = Math.max(1, Math.min(periodLength, Math.max(1, ov - 1)));
+  switch (info.phase) {
+    case 'period':
+      return { startDay: 1, endDay: periodEnd };
+    case 'follicular':
+      return { startDay: periodEnd + 1, endDay: Math.max(periodEnd + 1, ov - 6) };
+    case 'fertile':
+      return { startDay: Math.max(1, ov - 5), endDay: Math.min(len, ov + 1) };
+    case 'ovulation':
+      return { startDay: ov, endDay: ov };
+    case 'luteal':
+      return { startDay: Math.min(len, ov + 2), endDay: Math.max(ov + 2, len - 5) };
+    case 'pms':
+      return { startDay: Math.max(1, len - 4), endDay: len };
+  }
+}

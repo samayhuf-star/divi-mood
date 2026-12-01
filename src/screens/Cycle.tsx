@@ -1,0 +1,154 @@
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { HeaderActions } from '../components/HeaderActions';
+import Calendar from '../components/Calendar';
+import DayInfo from '../components/DayInfo';
+import Insights from './Insights';
+import { C, ESTIMATE, FLOWS, cardShadow, serif } from '../theme';
+import { MOODS, addDays, cycleInfoFor, diffDays, todayStr, type MoodLevel } from '../engine/cycle';
+import { useStore } from '../store';
+import { niceDate } from '../format';
+import { MOOD_STYLE } from '../moodStyle';
+
+export default function Cycle({
+  premium, onUnlock, tipsOn, onTips, onInvite,
+}: {
+  premium: boolean;
+  onUnlock: () => void;
+  tipsOn: boolean;
+  onTips: () => void;
+  onInvite: () => void;
+}) {
+  const { periodStarts, flows, moods, settings, setFlow, setMood, mode, name } = useStore();
+  const today = todayStr();
+  const [selected, setSelected] = useState(today);
+  const [month, setMonth] = useState(today);
+  const [insights, setInsights] = useState(false);
+  const partner = mode === 'partner';
+  const info = cycleInfoFor(today, periodStarts, settings);
+  const future = selected > today;
+  const logged = moods[selected];
+
+  const periodStart = info?.cycleStart;
+  const periodEnd = info ? addDays(info.cycleStart, Math.max(0, settings.periodLength - 1)) : '';
+  const lutealStart = info ? addDays(info.ovulationDate, 2) : '';
+  const lutealEnd = info ? addDays(info.cycleStart, info.cycleLength - 1) : '';
+  const days = (a: string, b: string) => (a && b ? Math.max(1, diffDays(b, a) + 1) : 0);
+
+  return (
+    <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+      <View style={s.top}>
+        <View style={{ flex: 1 }} />
+        <HeaderActions tipsOn={tipsOn} onTips={onTips} onInvite={onInvite} />
+      </View>
+      <Text style={s.kicker}>🐧</Text>
+      <Text style={s.h}>Cycle</Text>
+      <Text style={s.sub}>Track your mood, energy and flow</Text>
+
+      <View style={{ marginTop: 8 }}>
+        <Calendar
+          month={month}
+          onMonth={setMonth}
+          selected={selected}
+          onSelect={setSelected}
+          starts={periodStarts}
+          flows={flows}
+          moods={moods}
+          settings={settings}
+          hideLegend
+        />
+      </View>
+
+      <View style={[s.card, cardShadow]}>
+        <Text style={s.cardTitle}>{selected === today ? 'Today' : niceDate(selected)} · {name}</Text>
+        <DayInfo date={selected} starts={periodStarts} settings={settings} partner={partner} />
+        <Text style={s.label}>Mood</Text>
+        <View style={s.chips}>
+          {MOODS.map((m) => {
+            const on = logged === m.level;
+            return (
+              <Pressable
+                key={m.level}
+                disabled={future}
+                accessibilityLabel={`Log ${m.name}`}
+                onPress={() => setMood(selected, on ? null : m.level as MoodLevel)}
+                style={[s.chip, { backgroundColor: on ? MOOD_STYLE[m.level].bg : '#fff', borderColor: on ? MOOD_STYLE[m.level].accent : C.line }, future && { opacity: 0.4 }]}
+              >
+                <Text style={[s.chipTxt, on && { color: MOOD_STYLE[m.level].accent }]} numberOfLines={1}>{m.short}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={s.label}>{partner ? 'Their period' : 'Flow'}</Text>
+        {partner ? (
+          <Pressable disabled={future} onPress={() => setFlow(selected, flows[selected] ? null : 'medium')} style={[s.flow, flows[selected] && { backgroundColor: '#F8D0DC' }]}>
+            <Text style={s.chipTxt}>{flows[selected] ? 'Period logged · tap to undo' : 'Log a period day'}</Text>
+          </Pressable>
+        ) : (
+          <View style={s.chips}>
+            {FLOWS.map((f) => {
+              const on = flows[selected] === f.id;
+              return (
+                <Pressable key={f.id} disabled={future} onPress={() => setFlow(selected, on ? null : f.id)} style={[s.chip, on && { backgroundColor: '#FDE8EE', borderColor: '#F2A8BC' }, future && { opacity: 0.4 }]}>
+                  <Text style={s.chipTxt}>{f.name}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      <View style={s.overTop}>
+        <Text style={s.cardTitle}>Cycle overview</Text>
+        <Pressable onPress={() => setInsights((v) => !v)} accessibilityLabel="View insights" hitSlop={8}>
+          <Text style={s.link}>{insights ? 'Hide insights' : 'View insights  ›'}</Text>
+        </Pressable>
+      </View>
+      <View style={[s.overview, cardShadow]}>
+        <Col title="Period" icon="💧" tint="#FDE8EE" value={periodStart ? `${niceDate(periodStart)} – ${niceDate(periodEnd)}` : '—'} days={periodStart ? `${settings.periodLength} days` : 'Not logged'} />
+        <View style={s.div} />
+        <Col title="Fertile window" icon="🍃" tint="#E7F6E4" value={info ? `${niceDate(info.fertileStart)} – ${niceDate(info.fertileEnd)}` : '—'} days={info ? `${days(info.fertileStart, info.fertileEnd)} days` : '—'} />
+        <View style={s.div} />
+        <Col title="Luteal phase" icon="🪷" tint="#E7F0FB" value={info ? `${niceDate(lutealStart)} – ${niceDate(lutealEnd)}` : '—'} days={info ? `${days(lutealStart, lutealEnd)} days` : '—'} />
+      </View>
+      <Text style={s.fine}>{ESTIMATE}</Text>
+      {insights && <Insights premium={premium} onUnlock={onUnlock} />}
+    </ScrollView>
+  );
+}
+
+function Col({ title, icon, tint, value, days }: { title: string; icon: string; tint: string; value: string; days: string }) {
+  return (
+    <View style={s.col}>
+      <View style={[s.icon, { backgroundColor: tint }]}><Text>{icon}</Text></View>
+      <Text style={s.colK}>{title}</Text>
+      <Text style={s.colV} numberOfLines={3}>{value}</Text>
+      <Text style={s.colD}>{days}</Text>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  scroll: { paddingHorizontal: 18, paddingBottom: 28 },
+  top: { flexDirection: 'row', alignItems: 'center', paddingTop: 4 },
+  kicker: { fontSize: 28, textAlign: 'center', marginTop: 4 },
+  h: { ...serif, fontSize: 40, color: C.ink, textAlign: 'center', marginTop: 2 },
+  sub: { color: C.sub, fontSize: 15, marginTop: 4, textAlign: 'center' },
+  card: { backgroundColor: '#fff', borderRadius: 22, padding: 14, marginTop: 12 },
+  cardTitle: { fontWeight: '800', color: C.ink, fontSize: 16 },
+  label: { marginTop: 10, marginBottom: 6, color: C.sub, fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#fff' },
+  chipTxt: { color: C.ink, fontWeight: '700', fontSize: 12 },
+  flow: { borderRadius: 14, paddingVertical: 10, alignItems: 'center', backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
+  overTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 8 },
+  link: { color: C.pink, fontWeight: '700' },
+  overview: { flexDirection: 'row', backgroundColor: '#fff', borderRadius: 22, paddingVertical: 14, paddingHorizontal: 6 },
+  col: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  div: { width: 1, backgroundColor: C.line },
+  icon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  colK: { color: C.ink, fontWeight: '700', fontSize: 12, marginTop: 8, textAlign: 'center' },
+  colV: { color: C.sub, fontSize: 11, textAlign: 'center', marginTop: 4, lineHeight: 15 },
+  colD: { color: C.ink, fontWeight: '800', fontSize: 12, marginTop: 4, textAlign: 'center' },
+  fine: { color: C.sub, fontSize: 11, textAlign: 'center', marginTop: 8 },
+});
