@@ -89,8 +89,8 @@ export function planLateAlerts(people: AlertPerson[], from: DateStr = todayStr()
         date, name: p.name, level: 3,
         title: `Divi: ${self ? 'your' : `${p.name}'s`} period is ${late} days late`,
         body: late < 7
-          ? (self ? 'Stress, travel and sleep can shift a cycle. If you might be pregnant, a test can help. Tap to open your summary.' : `Be gentle. Stress and travel can shift a cycle, and this is only an estimate. Tap to see ${p.name}'s summary.`)
-          : (self ? 'A week late. If you are worried, a doctor can help. Your summary is ready to share.' : `A week past the estimate. If ${p.name} is worried, a doctor can help. A summary is ready to share.`),
+          ? (self ? 'A general estimate: this cycle is a few days past the date Divi expected. Cycles can shift. Not medical advice.' : `A general estimate: ${p.name}'s cycle is a few days past the expected date. Not medical advice.`)
+          : (self ? 'A general estimate: about a week past the expected date. Not medical advice.' : `A general estimate: about a week past the expected date for ${p.name}. Not medical advice.`),
       });
     }
   }

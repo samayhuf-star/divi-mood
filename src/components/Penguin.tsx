@@ -1,13 +1,13 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Platform } from 'react-native';
+import React from 'react';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import type { MoodLevel } from '../engine/cycle';
+import { PenguinIdle } from '../motion';
 
 // Original cartoon penguin. The face (eyes, brows, mouth, extras) changes with mood level 1..5.
-const NAVY = '#2B2D52';
+const NAVY = '#243044';
 const BELLY = '#FFFFFF';
 const ORANGE = '#FFA63D';
-const CHEEK = '#FFB38A';
+const CHEEK = '#F4C2C4';
 
 function Eyes({ level }: { level: MoodLevel }) {
   const L = 118, R = 182, Y = 112;
@@ -136,149 +136,56 @@ function Extras({ level }: { level: MoodLevel }) {
   return null;
 }
 
+function Outfit({ level }: { level: MoodLevel }) {
+  const scarf = { 6: '#E25B6A', 5: '#F0C14A', 4: '#7BA4E8', 3: '#CDB4EE', 2: '#C5CAD3', 1: '#C4A484' }[level];
+  const hat = level === 2 ? null : scarf;
+  return (
+    <G>
+      {hat && (
+        <G>
+          <Path d="M108 92 Q150 48 192 92 Q176 78 150 76 Q124 78 108 92Z" fill={hat} />
+          {level !== 3 && <Circle cx={150} cy={50} r={9} fill={hat} />}
+          {level === 3 && <Ellipse cx={196} cy={78} rx={16} ry={12} fill="#E4D4F8" />}
+        </G>
+      )}
+      <Path d="M112 168 Q150 186 188 168 Q196 188 172 196 Q150 206 128 196 Q104 188 112 168Z" fill={scarf} />
+    </G>
+  );
+}
+
 const FLIP_L = 'M52 170 C20 190 24 232 56 236 C70 214 68 190 52 170Z';
 const FLIP_R = 'M248 170 C280 190 276 232 244 236 C230 214 232 190 248 170Z';
 
-function PenguinArt({ level, size = 300, flippers = true }: { level: MoodLevel; size?: number; flippers?: boolean }) {
-  const cheeks = level >= 4;
+function PenguinArt({ level, size = 300, decorated = false }: { level: MoodLevel; size?: number; decorated?: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 300 300">
+      <Ellipse cx={150} cy={292} rx={70} ry={8} fill="#D5E0F0" opacity={0.7} />
       <Extras level={level} />
-      {/* feet */}
       <Ellipse cx={108} cy={286} rx={30} ry={11} fill={ORANGE} />
       <Ellipse cx={192} cy={286} rx={30} ry={11} fill={ORANGE} />
-      {/* flippers */}
-      {flippers && <Path d={FLIP_L} fill={NAVY} />}
-      {flippers && <Path d={FLIP_R} fill={NAVY} />}
-      {/* body */}
+      <Path d="M108 278 L96 284 L120 286Z" fill="#E09030" />
+      <Path d="M192 278 L180 286 L204 284Z" fill="#E09030" />
+      <Path d={FLIP_L} fill={NAVY} />
+      <Path d={FLIP_R} fill={NAVY} />
       <Ellipse cx={150} cy={178} rx={104} ry={110} fill={NAVY} />
       <Ellipse cx={150} cy={206} rx={72} ry={80} fill={BELLY} />
-      {/* face patch */}
       <Ellipse cx={150} cy={128} rx={78} ry={56} fill={BELLY} />
       <Eyes level={level} />
-      {cheeks && (
-        <G>
-          <Ellipse cx={92} cy={140} rx={13} ry={8} fill={CHEEK} opacity={0.85} />
-          <Ellipse cx={208} cy={140} rx={13} ry={8} fill={CHEEK} opacity={0.85} />
-        </G>
-      )}
-      {/* beak */}
-      <Path d="M132 134 Q150 124 168 134 Q160 156 150 158 Q140 156 132 134Z" fill={ORANGE} />
+      <Ellipse cx={92} cy={142} rx={14} ry={8} fill={CHEEK} opacity={level >= 4 ? 0.9 : 0.45} />
+      <Ellipse cx={208} cy={142} rx={14} ry={8} fill={CHEEK} opacity={level >= 4 ? 0.9 : 0.45} />
+      <Path d="M132 134 Q150 122 168 134 Q160 156 150 158 Q140 156 132 134Z" fill={ORANGE} />
       <Mouth level={level} />
-      {/* belly highlight */}
-      <Rect x={128} y={232} width={44} height={6} rx={3} fill="#F2E9F7" />
+      {decorated && <Outfit level={level} />}
+      <Rect x={128} y={232} width={44} height={6} rx={3} fill="#F4F7FB" />
     </Svg>
   );
 }
 
-const ND = Platform.OS !== 'web';
-
-/** Each mood has its own motion: hop, sway, breathe, angry shake, sad droop. `pulse` triggers a quick pop. */
-export default function AnimatedPenguin({ level, size = 300, pulse = 0 }: { level: MoodLevel; size?: number; pulse?: number }) {
-  const p = useRef(new Animated.Value(0)).current;
-  const pop = useRef(new Animated.Value(0)).current;
-  const w = useRef(new Animated.Value(0)).current; // wandering across the screen
-  const f = useRef(new Animated.Value(0)).current; // flipper flapping
-
-  useEffect(() => {
-    p.setValue(0);
-    const cfg: Record<MoodLevel, { d: number; ease: (t: number) => number; delay?: number }> = {
-      6: { d: 1100, ease: Easing.inOut(Easing.sin) },
-      5: { d: 380, ease: Easing.out(Easing.quad), delay: 120 },
-      4: { d: 900, ease: Easing.inOut(Easing.sin) },
-      3: { d: 1800, ease: Easing.inOut(Easing.sin) },
-      2: { d: 70, ease: Easing.linear, delay: 500 },
-      1: { d: 2400, ease: Easing.inOut(Easing.sin) },
-    };
-    const c = cfg[level];
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(p, { toValue: 1, duration: c.d, easing: c.ease, useNativeDriver: ND }),
-        Animated.timing(p, { toValue: 0, duration: c.d, easing: c.ease, useNativeDriver: ND }),
-        ...(c.delay ? [Animated.delay(c.delay)] : []),
-      ]),
-    );
-    // angry shake: a few quick back-and-forths, then a pause
-    const shake = level === 2
-      ? Animated.loop(Animated.sequence([
-          Animated.loop(Animated.sequence([
-            Animated.timing(p, { toValue: 1, duration: 60, useNativeDriver: ND }),
-            Animated.timing(p, { toValue: 0, duration: 60, useNativeDriver: ND }),
-          ]), { iterations: 5 }),
-          Animated.delay(900),
-        ]))
-      : null;
-    (shake ?? loop).start();
-    return () => { (shake ?? loop).stop(); };
-  }, [level, p]);
-
-  useEffect(() => {
-    // Divi keeps moving: wander left and right, flap the flippers (speed and size depend on the mood)
-    const WD: Record<MoodLevel, number> = { 6: 2600, 5: 1500, 4: 2000, 3: 3800, 2: 900, 1: 4600 };
-    const FD: Record<MoodLevel, number> = { 6: 700, 5: 220, 4: 420, 3: 1800, 2: 110, 1: 2600 };
-    w.setValue(0); f.setValue(0);
-    const wl = Animated.loop(Animated.sequence([
-      Animated.timing(w, { toValue: 1, duration: WD[level], easing: Easing.inOut(Easing.sin), useNativeDriver: ND }),
-      Animated.timing(w, { toValue: 0, duration: WD[level], easing: Easing.inOut(Easing.sin), useNativeDriver: ND }),
-    ]));
-    const fl = Animated.loop(Animated.sequence([
-      Animated.timing(f, { toValue: 1, duration: FD[level], easing: Easing.inOut(Easing.sin), useNativeDriver: ND }),
-      Animated.timing(f, { toValue: 0, duration: FD[level], easing: Easing.inOut(Easing.sin), useNativeDriver: ND }),
-    ]));
-    wl.start(); fl.start();
-    return () => { wl.stop(); fl.stop(); };
-  }, [level, w, f]);
-
-  useEffect(() => {
-    if (!pulse) return;
-    pop.setValue(0);
-    Animated.sequence([
-      Animated.timing(pop, { toValue: 1, duration: 140, useNativeDriver: ND }),
-      Animated.spring(pop, { toValue: 0, friction: 4, useNativeDriver: ND }),
-    ]).start();
-  }, [pulse, pop]);
-
-  const m = (out: number[]) => p.interpolate({ inputRange: [0, 1], outputRange: out });
-  const style = {
-    6: { translateY: m([0, -6]), rotate: m([-6, 6]), scaleY: m([0.99, 1.02]), scaleX: m([1.01, 0.99]) },
-    5: { translateY: m([0, -26]), rotate: m([-4, 4]), scaleY: m([0.96, 1.04]), scaleX: m([1.03, 0.97]) },
-    4: { translateY: m([0, -8]), rotate: m([-3, 3]), scaleY: m([1, 1]), scaleX: m([1, 1]) },
-    3: { translateY: m([0, 0]), rotate: m([0, 0]), scaleY: m([1, 1.03]), scaleX: m([1, 1.01]) },
-    2: { translateY: m([0, 0]), rotate: m([-2.5, 2.5]), scaleY: m([1, 1]), scaleX: m([1, 1]) },
-    1: { translateY: m([0, 8]), rotate: m([-1, 1]), scaleY: m([1, 0.97]), scaleX: m([1, 1.01]) },
-  }[level];
-  const popScale = pop.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
-  const REACH: Record<MoodLevel, number> = { 6: 36, 5: 62, 4: 50, 3: 28, 2: 0, 1: 14 };
-  const FLAP: Record<MoodLevel, [number, number]> = { 6: [-6, 22], 5: [-8, 48], 4: [-4, 26], 3: [0, 5], 2: [0, 10], 1: [6, 0] };
-  const tx = w.interpolate({ inputRange: [0, 1], outputRange: [-REACH[level], REACH[level]] });
-  const ang = f.interpolate({ inputRange: [0, 1], outputRange: [`${FLAP[level][0]}deg`, `${FLAP[level][1]}deg`] });
-  const angR = f.interpolate({ inputRange: [0, 1], outputRange: [`${-FLAP[level][0]}deg`, `${-FLAP[level][1]}deg`] });
-  const c = size / 2;
-  const pivot = (px: number, py: number, rot: Animated.AnimatedInterpolation<string>) => [
-    { translateX: (px / 300) * size - c }, { translateY: (py / 300) * size - c }, { rotate: rot },
-    { translateX: c - (px / 300) * size }, { translateY: c - (py / 300) * size },
-  ];
-
+/** Calm idle: a slow breath, float, and sway. `pulse` is a soft pop. */
+export default function AnimatedPenguin({ level, size = 300, pulse = 0, decorated = false }: { level: MoodLevel; size?: number; pulse?: number; decorated?: boolean }) {
   return (
-    <Animated.View
-      style={{
-        transform: [
-          { translateX: tx },
-          { translateY: style.translateY },
-          { rotate: style.rotate.interpolate({ inputRange: [-10, 10], outputRange: ['-10deg', '10deg'] }) },
-          { scaleX: style.scaleX },
-          { scaleY: style.scaleY },
-          { scale: popScale },
-        ],
-      }}
-    >
-      <Animated.View style={{ position: 'absolute', transform: pivot(52, 170, ang) }} pointerEvents="none">
-        <Svg width={size} height={size} viewBox="0 0 300 300"><Path d={FLIP_L} fill={NAVY} /></Svg>
-      </Animated.View>
-      <Animated.View style={{ position: 'absolute', transform: pivot(248, 170, angR) }} pointerEvents="none">
-        <Svg width={size} height={size} viewBox="0 0 300 300"><Path d={FLIP_R} fill={NAVY} /></Svg>
-      </Animated.View>
-      <PenguinArt level={level} size={size} flippers={false} />
-    </Animated.View>
+    <PenguinIdle pulse={pulse}>
+      <PenguinArt level={level} size={size} decorated={decorated} />
+    </PenguinIdle>
   );
 }

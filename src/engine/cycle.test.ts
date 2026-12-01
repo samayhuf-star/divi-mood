@@ -1,6 +1,6 @@
 import {
   addDays, averageCycle, cleanStarts, cycleInfoFor, cycleLengths, cycleVariability,
-  diffDays, expectedMood, pregnancyRisk,
+  diffDays, expectedMood, phaseSpan, pregnancyRisk,
 } from './cycle';
 
 const regular = ['2026-08-01', '2026-08-29', '2026-09-26', '2026-10-24']; // 28-day cycles
@@ -94,6 +94,22 @@ describe('expectedMood', () => {
     for (const p of ['period', 'follicular', 'fertile', 'ovulation', 'luteal', 'pms'] as const) {
       expect(expectedMood(p)).toBeGreaterThanOrEqual(1);
       expect(expectedMood(p)).toBeLessThanOrEqual(6);
+    }
+  });
+});
+
+describe('phaseSpan', () => {
+  const settings = { cycleLength: 28, periodLength: 5, lutealLength: 14 };
+  it('returns an inclusive window inside the cycle for each phase', () => {
+    const start = '2026-10-24';
+    for (let i = 0; i < 28; i++) {
+      const info = cycleInfoFor(addDays(start, i), [start], settings)!;
+      const span = phaseSpan(info, settings.periodLength);
+      expect(span.startDay).toBeGreaterThanOrEqual(1);
+      expect(span.endDay).toBeLessThanOrEqual(info.cycleLength);
+      expect(span.endDay).toBeGreaterThanOrEqual(span.startDay);
+      expect(info.cycleDay).toBeGreaterThanOrEqual(span.startDay);
+      expect(info.cycleDay).toBeLessThanOrEqual(span.endDay);
     }
   });
 });

@@ -1,40 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { StoreProvider, useStore } from './src/store';
+import { StoreProvider, useStore, startsFromFlows } from './src/store';
 import Onboarding from './src/screens/Onboarding';
 import Home from './src/screens/Home';
-import Insights from './src/screens/Insights';
+import Cycle from './src/screens/Cycle';
+import Journal from './src/screens/Journal';
+import Partner from './src/screens/Partner';
 import Settings from './src/screens/Settings';
-import { C } from './src/theme';
+import Paywall from './src/screens/Paywall';
+import { C, cardShadow, serif } from './src/theme';
 import PersonForm from './src/components/PersonForm';
 import LaunchSplash from './src/components/LaunchSplash';
-import { cancelMoodAlerts, syncMoodAlerts, useAlertSetting } from './src/notifications';
+import MoodPicker from './src/components/MoodPicker';
+import TipsSheet from './src/components/TipsSheet';
+import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src/components/Icons';
+import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
 import { cycleInfoFor, expectedMood, todayStr, type MoodLevel } from './src/engine/cycle';
-import { parseCode } from './src/shareCode';
 import { syncWidget } from './src/widgetSync';
-import { startsFromFlows } from './src/store';
-import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes, showPaywall } from './src/purchases';
+import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
 
-type Tab = 'home' | 'insights' | 'settings';
-const TABS: { id: Tab; icon: string; label: string }[] = [
-  { id: 'home', icon: '🐧', label: 'Today' },
-  { id: 'insights', icon: '📊', label: 'Insights' },
-  { id: 'settings', icon: '⚙️', label: 'Settings' },
+type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
+const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
+  { id: 'home', label: 'Home', Icon: HomeIcon },
+  { id: 'calendar', label: 'Calendar', Icon: CalendarIcon },
+  { id: 'journal', label: 'Journal', Icon: JournalIcon },
+  { id: 'partner', label: 'Partner', Icon: PeopleIcon },
+  { id: 'settings', label: 'Settings', Icon: GearIcon },
 ];
 
 function Root() {
-  const { ready, onboarded, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode } = useStore();
+  const { ready, onboarded, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood } = useStore();
   const [alertsOn] = useAlertSetting();
+  const [tipsOn, setTipsOn] = useTipSetting();
   const [splash, setSplash] = useState(true);
   const [adding, setAdding] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [code, setCode] = useState('');
   const [slots, setSlots] = useState(Platform.OS === 'web' ? 99 : 1);
   const [tab, setTab] = useState<Tab>('home');
-  // On web there is no RevenueCat: the preview shows all features unlocked.
   const [premium, setPremium] = useState(Platform.OS === 'web');
+  const [paywall, setPaywall] = useState(false);
+  const [moodOpen, setMoodOpen] = useState(false);
+  const [tipsOpen, setTipsOpen] = useState(false);
 
   useEffect(() => {
     initPurchases();
@@ -45,17 +54,21 @@ function Root() {
     if (onboarded) setPurchaseAttributes({ people: profiles.length, mode: profiles[0]?.mode ?? 'self', alerts: alertsOn });
   }, [onboarded, profiles.length, alertsOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep the phone's scheduled mood-change alerts in step with everyone being tracked.
   useEffect(() => {
     if (!ready) return;
-    // After "Delete all data" nobody is tracked any more: drop every pending reminder (names, cycle info).
-    if (!onboarded) { cancelMoodAlerts(); return; }
-    syncMoodAlerts(
-      profiles.map((p) => ({ name: p.name, mode: p.mode, starts: startsFromFlows(p.flows), settings: p.settings })),
-      alertsOn,
-      true,
-    );
-  }, [ready, onboarded, profiles, alertsOn]);
+    const run = () => {
+      if (!onboarded) { cancelMoodAlerts(); return; }
+      syncScheduledNotifications(
+        profiles.map((p) => ({ name: p.name, mode: p.mode, starts: startsFromFlows(p.flows), settings: p.settings })),
+        alertsOn,
+        tipsOn,
+        true,
+      );
+    };
+    run();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') run(); });
+    return () => sub.remove();
+  }, [ready, onboarded, profiles, alertsOn, tipsOn]);
 
   useEffect(() => {
     if (!ready || !onboarded) return;
@@ -63,70 +76,103 @@ function Root() {
     if (a) syncWidget({ name: a.name, mode: a.mode, starts: startsFromFlows(a.flows), settings: a.settings });
   }, [ready, onboarded, profiles, activeId]);
 
-  const unlock = async () => { if (await showPaywall()) { setPremium(true); setSlots(await getSlots()); } };
-  // Extra people are paid tiers: at the limit, show RevenueCat's paywall instead of the form.
+  const refreshPurchases = async () => {
+    if (Platform.OS === 'web') { setPremium(true); setSlots(99); return; }
+    setPremium(await isPremium());
+    setSlots(await getSlots());
+  };
+  const unlock = () => setPaywall(true);
   const addPerson = async () => {
-    const n = await getSlots();
+    const n = Platform.OS === 'web' ? 99 : await getSlots();
     setSlots(n);
-    if (profiles.length >= n) { await unlock(); if ((await getSlots()) <= profiles.length) return; }
+    if (profiles.length >= n) { setPaywall(true); return; }
     setAdding(true);
   };
   const restore = async () => { if (await restorePurchases()) setPremium(true); };
 
-  if (!ready) return <View style={s.center}><ActivityIndicator color={C.pink} /></View>;
-  if (!onboarded) return <Onboarding onDone={(wantsPremium) => { if (wantsPremium) unlock(); }} />;
-
-  if (restarting) {
-    return (
-      <SafeAreaView style={s.safe}>
-        <View style={{ flex: 1, paddingHorizontal: 22, paddingBottom: 16 }}>
-          <Pressable onPress={() => setRestarting(false)} style={{ paddingVertical: 10 }}><Text style={{ color: C.pink, fontWeight: '800', fontSize: 16 }}>‹ Cancel</Text></Pressable>
-          <Text style={{ fontSize: 28, fontWeight: '900', color: C.ink, textAlign: 'center' }}>Start over</Text>
-          <PersonForm key={activeId} mode={activeMode} initialName={activeName} submitLabel="Start over" onSubmit={(p) => { restartProfile(activeId, p); setRestarting(false); setTab('home'); }} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (adding) {
-    return (
-      <SafeAreaView style={s.safe}>
-        <View style={{ flex: 1, paddingHorizontal: 22, paddingBottom: 16 }}>
-          <Pressable onPress={() => setAdding(false)} style={{ paddingVertical: 10 }}><Text style={{ color: C.pink, fontWeight: '800', fontSize: 16 }}>‹ Cancel</Text></Pressable>
-          <Text style={{ fontSize: 28, fontWeight: '900', color: C.ink, textAlign: 'center' }}>Add a person</Text>
-          <TextInput value={code} onChangeText={setCode} placeholder="Have a Divi code? Paste it here" autoCapitalize="none" autoCorrect={false} style={{ backgroundColor: '#fff', borderRadius: 14, padding: 12, marginTop: 8, color: C.ink }} />
-          {parseCode(code) && (
-            <Pressable onPress={() => { const np = parseCode(code); if (np) { addProfile(np); setCode(''); setAdding(false); setTab('home'); } }} style={{ backgroundColor: C.pink, borderRadius: 24, paddingVertical: 13, alignItems: 'center', marginTop: 8 }}>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Add {parseCode(code)?.name} from code</Text>
-            </Pressable>
-          )}
-          <PersonForm mode="partner" submitLabel="Add and meet their penguin" onSubmit={(p) => { addProfile(p); setAdding(false); setTab('home'); }} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   const act = profiles.find((p) => p.id === activeId) ?? profiles[0];
   const info = act ? cycleInfoFor(todayStr(), startsFromFlows(act.flows), act.settings) : null;
-  const todayLevel: MoodLevel = act?.moods[todayStr()] ?? (info ? expectedMood(info.phase) : 3);
+  const todayLevel: MoodLevel = act?.moods[todayStr()] ?? (info ? expectedMood(info.phase) : 4);
+  const header = { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };
+
+  if (!ready) {
+    return (
+      <LinearGradient colors={['#E4EEF8', '#F7F3FB']} style={s.center}>
+        <ActivityIndicator color={C.pink} />
+      </LinearGradient>
+    );
+  }
+  if (!onboarded) {
+    return (
+      <>
+        <Onboarding onDone={(wantsPremium) => { if (wantsPremium) setPaywall(true); }} />
+        <Paywall visible={paywall} onClose={() => setPaywall(false)} onChanged={refreshPurchases} />
+      </>
+    );
+  }
+
+  let body: React.ReactNode;
+  if (restarting) {
+    body = (
+      <View style={s.sheet}>
+        <Pressable onPress={() => setRestarting(false)} style={{ paddingVertical: 10 }}><Text style={s.back}>‹ Cancel</Text></Pressable>
+        <Text style={s.sheetTitle}>Start over</Text>
+        <PersonForm key={activeId} mode={activeMode} initialName={activeName} submitLabel="Start over" onSubmit={(p) => { restartProfile(activeId, p); setRestarting(false); setTab('home'); }} />
+      </View>
+    );
+  } else if (adding) {
+    body = (
+      <View style={s.sheet}>
+        <Pressable onPress={() => setAdding(false)} style={{ paddingVertical: 10 }}><Text style={s.back}>‹ Cancel</Text></Pressable>
+        <Text style={s.sheetTitle}>Add a person</Text>
+        <PersonForm mode="partner" submitLabel="Add and meet their penguin" onSubmit={(p) => { addProfile(p); setAdding(false); setTab('home'); }} />
+      </View>
+    );
+  } else if (tab === 'home') body = <Home {...header} onCalendar={() => setTab('calendar')} onMood={() => setMoodOpen(true)} />;
+  else if (tab === 'calendar') body = <Cycle {...header} premium={premium} onUnlock={unlock} />;
+  else if (tab === 'journal') body = <Journal {...header} onMood={() => setMoodOpen(true)} />;
+  else if (tab === 'partner') body = <Partner tipsOn={tipsOn} onTips={() => setTipsOpen(true)} onAdd={addPerson} slots={slots} />;
+  else body = <Settings premium={premium} onUnlock={unlock} onRestore={restore} onRestart={() => setRestarting(true)} />;
 
   return (
-    <SafeAreaView style={s.safe}>
-      {splash && act && <LaunchSplash level={todayLevel} who={act.mode === 'self' ? 'You are' : act.name} onDone={() => setSplash(false)} />}
-      <View style={{ flex: 1 }}>
-        {tab === 'home' && <Home premium={premium} onUnlock={unlock} onAddPerson={addPerson} onRestart={() => setRestarting(true)} />}
-        {tab === 'insights' && <Insights premium={premium} onUnlock={unlock} />}
-        {tab === 'settings' && <Settings premium={premium} onUnlock={unlock} onRestore={restore} onRestart={() => setRestarting(true)} />}
-      </View>
-      <View style={s.tabs}>
-        {TABS.map((t) => (
-          <Pressable key={t.id} style={s.tab} onPress={() => setTab(t.id)} accessibilityRole="tab">
-            <Text style={{ fontSize: 20, opacity: tab === t.id ? 1 : 0.5 }}>{t.icon}</Text>
-            <Text style={[s.tabTxt, tab === t.id && { color: C.pink }]}>{t.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </SafeAreaView>
+    <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} locations={[0, 0.55, 1]} style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
+        {splash && act && <LaunchSplash level={todayLevel} who={act.mode === 'self' ? 'You are' : act.name} onDone={() => setSplash(false)} />}
+        {body}
+      </SafeAreaView>
+      {!restarting && !adding && (
+        <SafeAreaView edges={['bottom']} style={s.tabSafe}>
+          <View style={[s.tabs, cardShadow]}>
+            {TABS.map((t) => {
+              const on = tab === t.id;
+              const color = on ? C.solid : C.sub;
+              return (
+                <Pressable key={t.id} style={s.tab} onPress={() => setTab(t.id)} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }}>
+                  <View style={[s.tabIcon, on && s.tabIconOn]}>
+                    <t.Icon color={color} />
+                  </View>
+                  <Text style={[s.tabTxt, on && { color: C.solid }]} numberOfLines={1}>{t.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </SafeAreaView>
+      )}
+      <MoodPicker
+        visible={moodOpen}
+        current={moods[todayStr()] ?? null}
+        onCancel={() => setMoodOpen(false)}
+        onConfirm={(level) => { setMood(todayStr(), level); setMoodOpen(false); }}
+      />
+      <TipsSheet
+        visible={tipsOpen}
+        on={tipsOn}
+        onChange={setTipsOn}
+        onClose={() => setTipsOpen(false)}
+        onSettings={() => { setTipsOpen(false); setTab('settings'); }}
+      />
+      <Paywall visible={paywall} onClose={() => setPaywall(false)} onChanged={refreshPurchases} />
+    </LinearGradient>
   );
 }
 
@@ -142,9 +188,14 @@ export default function App() {
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg },
-  tabs: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line, paddingBottom: 4 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 6 },
-  tabTxt: { fontSize: 11, fontWeight: '700', color: C.sub },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  sheet: { flex: 1, paddingHorizontal: 22, paddingBottom: 16 },
+  sheetTitle: { ...serif, fontSize: 32, color: C.ink, textAlign: 'center' },
+  back: { color: C.pink, fontWeight: '700', fontSize: 16 },
+  tabSafe: { backgroundColor: 'transparent' },
+  tabs: { flexDirection: 'row', backgroundColor: '#fff', marginHorizontal: 14, marginBottom: 8, borderRadius: 28, paddingVertical: 8, paddingHorizontal: 4 },
+  tab: { flex: 1, alignItems: 'center', gap: 2 },
+  tabIcon: { width: 36, height: 28, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tabIconOn: { backgroundColor: '#E7F0FF' },
+  tabTxt: { fontSize: 10, fontWeight: '700', color: C.sub },
 });

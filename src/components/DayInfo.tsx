@@ -17,7 +17,6 @@ export default function DayInfo({ date, starts, settings, partner }: { date: Dat
   const ls = date === today ? lateStatus(today, starts, settings) : null;
   const lateBy = ls && ls.daysLate > 0 ? ls.daysLate : 0;
   const ovIn = diffDays(info.ovulationDate, date);
-  const fertIn = diffDays(info.fertileStart, date);
   const next = diffDays(info.nextPeriod, date);
   const tip = lateBy ? (partner ? 'Be gentle, no pressure. Stress and travel can shift a cycle.' : 'Stress, travel and sleep can shift a cycle. Log your period when it starts.') : (partner ? PARTNER_TIPS : PHASE_TIPS)[info.phase];
   return (
@@ -35,7 +34,8 @@ export default function DayInfo({ date, starts, settings, partner }: { date: Dat
           <Text style={s.v}>{ovIn >= 0 ? `${SHORT(info.ovulationDate)} · ${IN(ovIn)}` : `${SHORT(info.fertileStart)} · ${IN(diffDays(info.fertileStart, date))}`}</Text>
         </View>
       </View>
-      <Text style={s.tip} numberOfLines={1}>{tip}{info.uncertain ? '  (estimate)' : ''}</Text>
+      <Text style={s.tip}>{tip}</Text>
+      <Text style={s.tip}>General estimate, not medical advice.</Text>
     </View>
   );
 }

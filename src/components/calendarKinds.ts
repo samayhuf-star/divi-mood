@@ -1,4 +1,3 @@
-import { C } from '../theme';
 import { cycleInfoFor, type CycleSettings, type DateStr } from '../engine/cycle';
 import type { Flow } from '../theme';
 
@@ -11,14 +10,14 @@ export const KIND_LABEL: Partial<Record<Kind, string>> = {
 export const LEGEND_ORDER: Kind[] = ['period', 'expected', 'follicular', 'fertile', 'ovulation', 'luteal', 'pms'];
 
 export const KIND_STYLE: Record<Kind, { bg: string; border?: string; dashed?: boolean; white?: boolean }> = {
-  period: { bg: C.period, white: true },
-  expected: { bg: '#FFFFFF', border: C.period, dashed: true },
-  periodLight: { bg: '#FFDCD2' },
-  follicular: { bg: '#FFEFD9' },
-  fertile: { bg: C.mint },
-  ovulation: { bg: C.mint, border: C.mintDark },
-  luteal: { bg: '#FFF6C9' },
-  pms: { bg: '#EBE2FF' },
+  period: { bg: '#F7C2D2' },
+  expected: { bg: '#FFFFFF', border: '#F2A8BC', dashed: true },
+  periodLight: { bg: '#FDE8EE' },
+  follicular: { bg: '#FDECC8' },
+  fertile: { bg: '#DDF3D8' },
+  ovulation: { bg: '#CDECC4', border: '#8FCB8A' },
+  luteal: { bg: '#E4EEF8' },
+  pms: { bg: '#EDE4FA' },
 };
 
 export function dayKind(d: DateStr, starts: DateStr[], flows: Record<DateStr, Flow>, settings: CycleSettings, today: DateStr): Kind | null {

@@ -1,6 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import { C } from '../theme';
+import { C, serif } from '../theme';
 import { fmt, parse, todayStr, type CycleSettings, type DateStr } from '../engine/cycle';
 import type { Flow } from '../theme';
 import { KIND_LABEL, KIND_STYLE, LEGEND_ORDER, dayKind, type Kind } from './calendarKinds';
@@ -15,13 +15,13 @@ interface Props {
   onSelect: (d: DateStr) => void;
   starts: DateStr[];
   flows: Record<DateStr, Flow>;
-  moods?: unknown;
+  moods?: Record<string, number>;
   settings: CycleSettings;
   hideLegend?: boolean;
   onCollapse?: () => void;
 }
 
-export default function Calendar({ month, onMonth, selected, onSelect, starts, flows, settings, hideLegend, onCollapse }: Props) {
+export default function Calendar({ month, onMonth, selected, onSelect, starts, flows, moods, settings, hideLegend, onCollapse }: Props) {
   const m = parse(month);
   const year = m.getFullYear();
   const mon = m.getMonth();
@@ -39,13 +39,10 @@ export default function Calendar({ month, onMonth, selected, onSelect, starts, f
   }, [year, mon]);
 
   const shift = (n: number) => onMonth(fmt(new Date(year, mon + n, 1, 12)));
-  const shiftRef = useRef(shift);
-  shiftRef.current = shift;
-  // drag up = later month, drag down = earlier month
-  const pan = useRef(PanResponder.create({
+  const pan = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 14 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
-    onPanResponderRelease: (_, g) => { if (g.dy < -40) shiftRef.current(1); else if (g.dy > 40) shiftRef.current(-1); },
-  })).current;
+    onPanResponderRelease: (_, g) => { if (g.dy < -40) shift(1); else if (g.dy > 40) shift(-1); },
+  }), [year, mon, onMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const focusKind = (k: Kind) => setFocus((f) => (f === k || (k === 'period' && f === 'periodLight') ? null : k));
 
@@ -55,7 +52,6 @@ export default function Calendar({ month, onMonth, selected, onSelect, starts, f
         <Pressable onPress={() => shift(-1)} hitSlop={12} accessibilityLabel="Previous month"><Text style={s.arrow}>‹</Text></Pressable>
         <View style={{ alignItems: 'center' }}>
           <Text style={s.title}>{MONTHS[mon]} {year}</Text>
-          <Text style={s.hint}>drag up or down for months</Text>
         </View>
         <Pressable onPress={() => shift(1)} hitSlop={12} accessibilityLabel="Next month"><Text style={s.arrow}>›</Text></Pressable>
       </View>
@@ -82,6 +78,7 @@ export default function Calendar({ month, onMonth, selected, onSelect, starts, f
                 ]}
               >
                 <Text style={[s.num, st?.white && { color: '#fff', fontWeight: '800' }]}>{Number(d.slice(8))}</Text>
+                {!!moods?.[d] && <View style={s.moodDot} />}
               </View>
             </Pressable>
           );
@@ -105,17 +102,17 @@ export default function Calendar({ month, onMonth, selected, onSelect, starts, f
 }
 
 const s = StyleSheet.create({
-  wrap: { ...({ userSelect: 'none' } as object), backgroundColor: C.card, borderRadius: 24, padding: 12, shadowColor: '#C58BA5', shadowOpacity: 0.15, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
-  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, marginBottom: 4 },
-  title: { fontSize: 17, fontWeight: '800', color: C.ink },
-  hint: { fontSize: 9, color: C.sub, marginTop: -1 },
+  wrap: { ...({ userSelect: 'none' } as object), backgroundColor: C.card, borderRadius: 28, padding: 14, shadowColor: '#8AA0C4', shadowOpacity: 0.14, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, marginBottom: 6 },
+  title: { ...serif, fontSize: 22, color: C.ink },
   arrow: { fontSize: 28, color: C.pink, fontWeight: '700', paddingHorizontal: 8 },
   row: { flexDirection: 'row' },
   dow: { flex: 1, textAlign: 'center', fontSize: 11, color: C.sub, fontWeight: '700', paddingVertical: 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 2 },
-  day: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  day: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   num: { fontSize: 13, color: C.ink, fontWeight: '600' },
+  moodDot: { position: 'absolute', bottom: 3, width: 4, height: 4, borderRadius: 2, backgroundColor: C.ink, opacity: 0.45 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 4, rowGap: 2, marginTop: 6 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 10 },
   chipOn: { backgroundColor: C.pinkSoft },

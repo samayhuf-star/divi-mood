@@ -147,6 +147,6 @@ const s = StyleSheet.create({
   key: { fontSize: 11, fontWeight: '800' },
   choice: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16, borderWidth: 2, borderColor: C.pinkSoft, alignItems: 'center', backgroundColor: '#fff', flexGrow: 1 },
   choiceTxt: { fontWeight: '800', color: C.ink },
-  btn: { backgroundColor: C.pink, borderRadius: 28, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
-  btnTxt: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  btn: { backgroundColor: C.cta, borderRadius: 28, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
+  btnTxt: { color: C.ctaText, fontSize: 17, fontWeight: '800' },
 });

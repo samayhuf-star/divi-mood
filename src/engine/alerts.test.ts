@@ -1,4 +1,4 @@
-import { planMoodAlerts } from './alerts';
+import { planDailyAlerts, planHeadsUps, planMoodAlerts } from './alerts';
 import { DEFAULT_SETTINGS } from './cycle';
 
 const p = { name: 'Wifey', mode: 'partner' as const, starts: ['2026-11-01'], settings: DEFAULT_SETTINGS };
@@ -21,7 +21,6 @@ test('self mode speaks to the user', () => {
   expect(a[0].body.startsWith('You are likely')).toBe(true);
 });
 
-import { planHeadsUps } from './alerts';
 describe('planHeadsUps', () => {
   it('warns the evening before a drop to low mood, never in the past', () => {
     const people = [{ name: 'Wifey', mode: 'partner' as const, starts: ['2026-10-01', '2026-10-29'], settings: { cycleLength: 28, periodLength: 5, lutealLength: 14 } }];
@@ -31,7 +30,6 @@ describe('planHeadsUps', () => {
   });
 });
 
-import { planDailyAlerts } from './alerts';
 describe('planDailyAlerts', () => {
   const w = { name: 'Wifey', mode: 'partner' as const, starts: ['2026-11-01'], settings: { cycleLength: 28, periodLength: 5, lutealLength: 14 } };
   it('gives one alert per day including today, within the budget', () => {

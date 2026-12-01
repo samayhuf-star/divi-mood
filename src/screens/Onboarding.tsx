@@ -1,28 +1,27 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import Penguin from '../components/Penguin';
+import { GlowOrbs, SpringPress } from '../motion';
+import { Sparkle } from '../components/Icons';
 import PersonForm from '../components/PersonForm';
-import { C } from '../theme';
+import { C, ESTIMATE, cardShadow, serif } from '../theme';
 import { useStore, type Mode, type NewPerson } from '../store';
 
-const Btn = ({ label, onPress, ghost }: { label: string; onPress: () => void; ghost?: boolean }) => (
-  <Pressable onPress={onPress} style={[s.btn, ghost && s.ghost]} accessibilityRole="button">
-    <Text style={[s.btnTxt, ghost && { color: C.sub }]}>{label}</Text>
-  </Pressable>
+const Pill = ({ label, onPress, pale, ghost }: { label: string; onPress: () => void; pale?: boolean; ghost?: boolean }) => (
+  <SpringPress block onPress={onPress} accessibilityLabel={label} style={[s.btn, pale && s.pale, ghost && s.ghost]}>
+    <Text style={[s.btnTxt, (pale || ghost) && { color: ghost ? C.sub : C.ctaText }]}>{label}</Text>
+  </SpringPress>
 );
-
-const SLIDES: { level: 1 | 2 | 3 | 4 | 5 | 6; title: string; body: string; size?: number }[] = [
-  { level: 5, title: 'Meet Divi', body: 'A cute penguin that shows how her mood is today, so you know what to expect before you walk in the door.' },
-  { level: 6, title: 'Six moods, one penguin', body: 'From Feeling Spicy to Bring Chocolate Now. Divi dances, wiggles and changes face with every mood.' },
-  { level: 1, title: 'Never get caught off guard', body: 'Get a friendly heads-up the evening before a tough day, and a 7-day mood forecast with simple tips.' },
-  { level: 4, title: 'Share it, privately', body: 'Send a fun Divi mood card to friends. Your data stays on your phone: no account, no server.' },
-];
 
 export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean) => void }) {
   const { finishOnboarding, acceptDisclaimer } = useStore();
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<Mode>('self');
   const [person, setPerson] = useState<NewPerson | null>(null);
+  const { width, height } = useWindowDimensions();
+  const peng = Math.min(width * 0.62, height * 0.38, 280);
 
   const finish = (premium: boolean) => {
     if (!person) return;
@@ -31,106 +30,121 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
     onDone(premium);
   };
 
-  // Steps 0-3: intro slides. Step 4: who is this for. Step 5: name + cycle questions. Step 6: what you get.
-  if (step < SLIDES.length) {
-    const sl = SLIDES[step];
+  if (step === 0) {
     return (
-      <View style={s.page}>
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <Penguin level={sl.level} size={sl.size ?? 260} />
-          <Text style={s.h1}>{sl.title}</Text>
-          <Text style={s.body}>{sl.body}</Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-            {SLIDES.map((_, i) => <View key={i} style={[s.dot, i === step && s.dotOn]} />)}
+      <LinearGradient colors={['#E4EEF8', '#EEF3FB', '#F7F3FB']} style={{ flex: 1 }}>
+        <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
+          <View style={s.top}>
+            <Sparkle />
+            <Text style={s.brand}>Divi Mood</Text>
           </View>
-        </View>
-        <Btn label="Continue" onPress={() => setStep(step + 1)} />
-        {step > 0 && <Btn label="Back" ghost onPress={() => setStep(step - 1)} />}
-      </View>
+          <View style={s.hero}>
+            <View style={{ width: peng * 1.15, height: peng * 1.05, alignItems: 'center', justifyContent: 'center' }}>
+              <GlowOrbs width={peng * 1.15} height={peng} />
+              <Penguin level={4} size={peng} />
+            </View>
+            <Text style={s.h1}>Meet Divi</Text>
+            <Text style={s.lead}>Your gentle companion for moods and cycles</Text>
+          </View>
+          <Pill label="Get started  →" pale onPress={() => setStep(1)} />
+        </SafeAreaView>
+      </LinearGradient>
     );
   }
 
-  if (step === SLIDES.length) {
+  if (step === 1) {
     return (
-      <View style={s.page}>
+      <Frame>
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <Text style={s.h1}>Who is this for?</Text>
-          <Text style={s.body}>Pick one to start. You can add more people later, each with their own penguin.</Text>
-          <Pressable style={[s.big, mode === 'self' && s.bigOn]} onPress={() => setMode('self')}>
-            <Text style={s.bigTitle}>My own cycle</Text>
-            <Text style={s.bigSub}>Log my period, flow and mood. See my fertile days and the pregnancy risk meter.</Text>
+          <Text style={s.lead}>Start with one person. You can add more later, each with their own penguin.</Text>
+          <Pressable style={[s.choice, mode === 'self' && s.choiceOn]} onPress={() => setMode('self')}>
+            <Text style={s.choiceTitle}>My own cycle</Text>
+            <Text style={s.choiceSub}>Log period, flow, and mood. See gentle cycle estimates.</Text>
           </Pressable>
-          <Pressable style={[s.big, mode === 'partner' && s.bigOn]} onPress={() => setMode('partner')}>
-            <Text style={s.bigTitle}>Someone I care about</Text>
-            <Text style={s.bigSub}>Answer a few questions about her cycle. Her penguin shows her likely mood each day.</Text>
+          <Pressable style={[s.choice, mode === 'partner' && s.choiceOn]} onPress={() => setMode('partner')}>
+            <Text style={s.choiceTitle}>Someone I care about</Text>
+            <Text style={s.choiceSub}>Answer a few questions. Their penguin shows a likely mood.</Text>
           </Pressable>
         </View>
-        <Btn label="Continue" onPress={() => setStep(SLIDES.length + 1)} />
-      </View>
+        <Pill label="Continue" pale onPress={() => setStep(2)} />
+      </Frame>
     );
   }
 
-  if (step === SLIDES.length + 1) {
+  if (step === 2) {
     return (
-      <View style={s.page}>
-        <Text style={s.h1}>{mode === 'partner' ? 'A few quick questions' : 'Set up your cycle'}</Text>
-        <Text style={[s.body, { marginBottom: 0 }]}>Rough answers are fine. The penguin gets smarter as you log real moods.</Text>
-        <PersonForm key={mode} mode={mode} submitLabel="Continue" onSubmit={(p) => { setPerson(p); setStep(SLIDES.length + 2); }} />
-      </View>
+      <Frame>
+        <Text style={[s.h1, { fontSize: 30 }]}>{mode === 'partner' ? 'A few quick questions' : 'Set up your cycle'}</Text>
+        <Text style={s.lead}>Rough answers are fine. Divi settles in as you log real days.</Text>
+        <PersonForm key={mode} mode={mode} submitLabel="Continue" onSubmit={(p) => { setPerson(p); setStep(3); }} />
+      </Frame>
     );
   }
 
   const partner = mode === 'partner';
+  const rows = partner
+    ? [
+        ['Free forever', "Today's mood, the cycle calendar, and logging how they really felt."],
+        ['Divi Plus', 'A 7-day mood forecast with a simple note for each day. 7-day free trial.'],
+        ['More people', 'Add more people, each with their own penguin. Each extra person is a small monthly add-on.'],
+      ]
+    : [
+        ['Free forever', 'Calendar, period and flow log, moods, Divi, and your history.'],
+        ['Divi Plus', 'A calendar-based estimate meter, mood notes by phase, and a 7-day forecast. 7-day free trial.'],
+        ['More people', 'Add more people, each with their own penguin. Each extra person is a small monthly add-on.'],
+      ];
+
   return (
-    <View style={s.page}>
-      <ScrollView contentContainerStyle={{ paddingTop: 24 }}>
+    <Frame>
+      <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
         <Text style={s.h1}>What you get</Text>
-        <View style={s.card}>
-          {(partner
-            ? [
-                ['Free forever', "Today's mood forecast from the penguin, the cycle calendar, and logging how she really felt."],
-                ['Divi Plus', 'A 7-day mood forecast with simple tips for each day. 7-day free trial.'],
-                ['More people', 'Add more people, each with their own named penguin. Each extra person is a small monthly add-on.'],
-              ]
-            : [
-                ['Free forever', 'Calendar, period + flow log, mood levels, Divi, full history. No paywall on the basics.'],
-                ['Divi Plus', 'Pregnancy risk meter, mood insights by cycle phase, 7-day forecast. 7-day free trial.'],
-                ['More people', 'Add more people, each with their own named penguin. Each extra person is a small monthly add-on.'],
-              ]
-          ).map(([t, b]) => (
-            <View key={t} style={{ marginBottom: 12 }}>
-              <Text style={{ fontWeight: '800', color: C.ink, fontSize: 16 }}>{t}</Text>
-              <Text style={{ color: C.sub, marginTop: 2 }}>{b}</Text>
+        <View style={[s.card, cardShadow]}>
+          {rows.map(([t, b]) => (
+            <View key={t} style={{ marginBottom: 14 }}>
+              <Text style={s.choiceTitle}>{t}</Text>
+              <Text style={s.choiceSub}>{b}</Text>
             </View>
           ))}
         </View>
-        <View style={[s.card, { backgroundColor: '#FFF3DC' }]}>
-          <Text style={{ fontWeight: '800', color: C.ink }}>Good to know</Text>
-          <Text style={{ color: C.ink, marginTop: 4, lineHeight: 20 }}>
+        <View style={[s.card, { backgroundColor: '#F8F1E4' }]}>
+          <Text style={s.choiceTitle}>Good to know</Text>
+          <Text style={[s.choiceSub, { color: C.ink }]}>
             {partner
-              ? 'Mood forecasts are a light-hearted guess based on what you entered. Moods vary from day to day and person to person, and she is the real expert on how she feels. Not medical advice.'
-              : 'Divi Mood is for general wellness and is not a medical device or a method of birth control. Predictions are estimates and can be wrong. The pregnancy risk meter is not a guarantee of safety. Talk to a doctor for medical advice or reliable contraception.'}
+              ? `Mood notes are a light-hearted guess from what you entered. People vary from day to day. ${ESTIMATE}`
+              : `Divi Mood keeps general wellness estimates on this phone. ${ESTIMATE} It is not a method of birth control.`}
           </Text>
+          <Text style={[s.choiceSub, { marginTop: 8 }]}>Your logs stay on this phone. No account and no server.</Text>
         </View>
       </ScrollView>
-      <Btn label="Try Divi Plus free for 7 days" onPress={() => finish(true)} />
-      <Btn label="Continue with free version" ghost onPress={() => finish(false)} />
-    </View>
+      <Pill label="Try Divi Plus free for 7 days" onPress={() => finish(true)} />
+      <Pill label="Continue with free version" ghost onPress={() => finish(false)} />
+    </Frame>
+  );
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
+  return (
+    <LinearGradient colors={['#E4EEF8', '#F4F7FB', '#F7F3FB']} style={{ flex: 1 }}>
+      <SafeAreaView style={s.safe} edges={['top', 'bottom']}>{children}</SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 22, paddingBottom: 24, paddingTop: 50 },
-  h1: { fontSize: 30, fontWeight: '900', color: C.ink, textAlign: 'center' },
-  body: { fontSize: 16, color: C.sub, textAlign: 'center', marginTop: 10, lineHeight: 23, paddingHorizontal: 8, marginBottom: 14 },
-  btn: { backgroundColor: C.pink, borderRadius: 28, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
+  safe: { flex: 1, paddingHorizontal: 22, paddingBottom: 12 },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6 },
+  brand: { color: C.sub, fontSize: 16, fontWeight: '600' },
+  hero: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  h1: { ...serif, fontSize: 40, color: C.ink, textAlign: 'center' },
+  lead: { color: C.sub, fontSize: 16, textAlign: 'center', marginTop: 10, lineHeight: 22, paddingHorizontal: 12 },
+  btn: { backgroundColor: C.solid, borderRadius: 28, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
+  pale: { backgroundColor: C.cta },
   ghost: { backgroundColor: 'transparent' },
-  btnTxt: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.line },
-  dotOn: { backgroundColor: C.pink, width: 22 },
-  card: { backgroundColor: C.card, borderRadius: 22, padding: 16, marginTop: 10 },
-  big: { backgroundColor: '#fff', borderRadius: 22, padding: 18, marginTop: 12, borderWidth: 3, borderColor: 'transparent' },
-  bigOn: { borderColor: C.pink },
-  bigTitle: { fontSize: 19, fontWeight: '900', color: C.ink },
-  bigSub: { fontSize: 14, color: C.sub, marginTop: 4, lineHeight: 20 },
+  btnTxt: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  choice: { backgroundColor: '#fff', borderRadius: 22, padding: 18, marginTop: 12, borderWidth: 2, borderColor: 'transparent' },
+  choiceOn: { borderColor: C.solid },
+  choiceTitle: { fontSize: 17, fontWeight: '800', color: C.ink },
+  choiceSub: { fontSize: 14, color: C.sub, marginTop: 4, lineHeight: 20 },
+  card: { backgroundColor: '#fff', borderRadius: 22, padding: 16, marginTop: 14 },
 });
