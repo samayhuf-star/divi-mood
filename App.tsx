@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -15,7 +15,9 @@ import { cycleInfoFor, expectedMood, todayStr, type MoodLevel } from './src/engi
 import { parseCode } from './src/shareCode';
 import { syncWidget } from './src/widgetSync';
 import { startsFromFlows } from './src/store';
-import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes, showPaywall } from './src/purchases';
+import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
+import { initOneSignal } from './src/onesignal';
+import Paywall from './src/components/Paywall';
 
 type Tab = 'home' | 'insights' | 'settings';
 const TABS: { id: Tab; icon: string; label: string }[] = [
@@ -28,6 +30,9 @@ function Root() {
   const { ready, onboarded, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode } = useStore();
   const [alertsOn] = useAlertSetting();
   const [splash, setSplash] = useState(true);
+  const [holdSplash, setHoldSplash] = useState(false);
+  const [paywallOpen, setPaywallOpen] = useState(false);
+  const paywallWait = useRef<((bought: boolean) => void) | null>(null);
   const [adding, setAdding] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [code, setCode] = useState('');
@@ -38,6 +43,7 @@ function Root() {
 
   useEffect(() => {
     initPurchases();
+    initOneSignal();
     if (Platform.OS !== 'web') { isPremium().then(setPremium); getSlots().then(setSlots); }
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
@@ -63,18 +69,70 @@ function Root() {
     if (a) syncWidget({ name: a.name, mode: a.mode, starts: startsFromFlows(a.flows), settings: a.settings });
   }, [ready, onboarded, profiles, activeId]);
 
-  const unlock = async () => { if (await showPaywall()) { setPremium(true); setSlots(await getSlots()); } };
-  // Extra people are paid tiers: at the limit, show RevenueCat's paywall instead of the form.
+  const finishPaywall = useCallback(async (bought: boolean) => {
+    if (bought) {
+      setPremium(true);
+      setSlots(await getSlots());
+    }
+    setPaywallOpen(false);
+    setHoldSplash(false);
+    const resolve = paywallWait.current;
+    paywallWait.current = null;
+    resolve?.(bought);
+  }, []);
+
+  const openPaywall = useCallback(() => new Promise<boolean>((resolve) => {
+    if (paywallWait.current) {
+      const previous = paywallWait.current;
+      paywallWait.current = (bought) => { previous(bought); resolve(bought); };
+      setPaywallOpen(true);
+      return;
+    }
+    paywallWait.current = resolve;
+    setPaywallOpen(true);
+  }), []);
+
+  // Non-Pro users see the paywall as soon as onboarding finishes. Closing it keeps the free version.
+  const afterOnboarding = async () => {
+    if (Platform.OS === 'web') return;
+    setHoldSplash(true);
+    const shown = openPaywall();
+    if (await isPremium()) {
+      setPremium(true);
+      setSlots(await getSlots());
+      await finishPaywall(false);
+    }
+    await shown;
+  };
+
+  const unlock = () => { void openPaywall(); };
+  // Extra people are paid tiers: at the limit, show the paywall instead of the form.
   const addPerson = async () => {
     const n = await getSlots();
     setSlots(n);
-    if (profiles.length >= n) { await unlock(); if ((await getSlots()) <= profiles.length) return; }
+    if (profiles.length >= n) {
+      await openPaywall();
+      const slotsNow = await getSlots();
+      setSlots(slotsNow);
+      if (slotsNow <= profiles.length) return;
+    }
     setAdding(true);
   };
   const restore = async () => { if (await restorePurchases()) setPremium(true); };
 
+  const paywall = paywallOpen
+    ? <Paywall onClose={() => { void finishPaywall(false); }} onPurchased={() => { void finishPaywall(true); }} />
+    : null;
+
   if (!ready) return <View style={s.center}><ActivityIndicator color={C.pink} /></View>;
-  if (!onboarded) return <Onboarding onDone={(wantsPremium) => { if (wantsPremium) unlock(); }} />;
+  if (!onboarded) {
+    return (
+      <>
+        <Onboarding onDone={() => { void afterOnboarding(); }} />
+        {paywall}
+      </>
+    );
+  }
 
   if (restarting) {
     return (
@@ -84,6 +142,7 @@ function Root() {
           <Text style={{ fontSize: 28, fontWeight: '900', color: C.ink, textAlign: 'center' }}>Start over</Text>
           <PersonForm key={activeId} mode={activeMode} initialName={activeName} submitLabel="Start over" onSubmit={(p) => { restartProfile(activeId, p); setRestarting(false); setTab('home'); }} />
         </View>
+        {paywall}
       </SafeAreaView>
     );
   }
@@ -102,6 +161,7 @@ function Root() {
           )}
           <PersonForm mode="partner" submitLabel="Add and meet their penguin" onSubmit={(p) => { addProfile(p); setAdding(false); setTab('home'); }} />
         </View>
+        {paywall}
       </SafeAreaView>
     );
   }
@@ -112,7 +172,8 @@ function Root() {
 
   return (
     <SafeAreaView style={s.safe}>
-      {splash && act && <LaunchSplash level={todayLevel} who={act.mode === 'self' ? 'You are' : act.name} onDone={() => setSplash(false)} />}
+      {splash && !holdSplash && act && <LaunchSplash level={todayLevel} who={act.mode === 'self' ? 'You are' : act.name} onDone={() => setSplash(false)} />}
+      {paywall}
       <View style={{ flex: 1 }}>
         {tab === 'home' && <Home premium={premium} onUnlock={unlock} onAddPerson={addPerson} onRestart={() => setRestarting(true)} />}
         {tab === 'insights' && <Insights premium={premium} onUnlock={unlock} />}

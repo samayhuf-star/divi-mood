@@ -18,17 +18,17 @@ const SLIDES: { level: 1 | 2 | 3 | 4 | 5 | 6; title: string; body: string; size?
   { level: 4, title: 'Share it, privately', body: 'Send a fun Divi mood card to friends. Your data stays on your phone: no account, no server.' },
 ];
 
-export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean) => void }) {
+export default function Onboarding({ onDone }: { onDone: () => void }) {
   const { finishOnboarding, acceptDisclaimer } = useStore();
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<Mode>('self');
   const [person, setPerson] = useState<NewPerson | null>(null);
 
-  const finish = (premium: boolean) => {
+  const finish = () => {
     if (!person) return;
     acceptDisclaimer();
     finishOnboarding(person);
-    onDone(premium);
+    onDone();
   };
 
   // Steps 0-3: intro slides. Step 4: who is this for. Step 5: name + cycle questions. Step 6: what you get.
@@ -113,8 +113,10 @@ export default function Onboarding({ onDone }: { onDone: (wantsPremium: boolean)
           </Text>
         </View>
       </ScrollView>
-      <Btn label="Try Divi Plus free for 7 days" onPress={() => finish(true)} />
-      <Btn label="Continue with free version" ghost onPress={() => finish(false)} />
+      <Text style={s.note}>
+        Next is Divi Plus. Weekly, monthly, and yearly include a 7-day free trial and renew until you cancel. Lifetime is a one-time purchase. You can close that screen and keep the free version.
+      </Text>
+      <Btn label="Continue" onPress={finish} />
     </View>
   );
 }
@@ -128,6 +130,7 @@ const s = StyleSheet.create({
   btnTxt: { color: '#fff', fontSize: 17, fontWeight: '800' },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.line },
   dotOn: { backgroundColor: C.pink, width: 22 },
+  note: { fontSize: 14, color: C.sub, textAlign: 'center', lineHeight: 20, marginTop: 12 },
   card: { backgroundColor: C.card, borderRadius: 22, padding: 16, marginTop: 10 },
   big: { backgroundColor: '#fff', borderRadius: 22, padding: 18, marginTop: 12, borderWidth: 3, borderColor: 'transparent' },
   bigOn: { borderColor: C.pink },

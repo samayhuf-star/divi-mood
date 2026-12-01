@@ -1,9 +1,9 @@
 import { Platform } from 'react-native';
-import Purchases from 'react-native-purchases';
+import Purchases, { PURCHASES_ERROR_CODE, type PurchasesPackage } from 'react-native-purchases';
+import { resolvePlans, type PlanView } from './pricing';
 
-// RevenueCat: SDK + RevenueCat's own paywall (react-native-purchases-ui).
-// Set EXPO_PUBLIC_RC_IOS_KEY (public SDK key from the RevenueCat dashboard) and create an entitlement
-// called "premium". Plans: $2.99/week, $4.99/month, $29.99/year (7-day free trial on each). See PRICING.md.
+// RevenueCat. Set EXPO_PUBLIC_RC_IOS_KEY (public SDK key) and an entitlement named "premium".
+// Plans: $2.99/week, $5.99/month, $29.99/year (7-day free trial on each), $39.99 lifetime. See PRICING.md.
 export const ENTITLEMENT = 'premium';
 const IOS_KEY = process.env.EXPO_PUBLIC_RC_IOS_KEY ?? '';
 
@@ -31,15 +31,48 @@ export async function isPremium(): Promise<boolean> {
   }
 }
 
-/** Shows RevenueCat's own paywall. Returns true when the user now has the entitlement. */
-export async function showPaywall(): Promise<boolean> {
-  if (!initPurchases()) return false;
+export interface PaywallCatalog {
+  rows: { plan: PlanView; pkg: PurchasesPackage | null }[];
+  /** ready = offerings loaded (a plan may still lack a package). unavailable = store/SDK not usable. */
+  store: 'ready' | 'unavailable';
+}
+
+/** USD fallbacks used before the store answers, and when it cannot. */
+export function fallbackPaywallPlans(): PaywallCatalog {
+  return { rows: resolvePlans([]), store: 'unavailable' };
+}
+
+/** Live Divi Plus packages from the current offering, with USD fallbacks when a package is missing. */
+export async function loadPaywallPlans(): Promise<PaywallCatalog> {
+  if (!initPurchases()) return fallbackPaywallPlans();
   try {
-    const RevenueCatUI = (await import('react-native-purchases-ui')).default;
-    await RevenueCatUI.presentPaywallIfNeeded({ requiredEntitlementIdentifier: ENTITLEMENT });
-    return await isPremium();
+    const offerings = await Purchases.getOfferings();
+    const current = offerings.current?.availablePackages ?? [];
+    const rest = Object.values(offerings.all ?? {})
+      .filter((offering) => offering && offering.identifier !== offerings.current?.identifier)
+      .flatMap((offering) => offering.availablePackages);
+    return { rows: resolvePlans(current, rest), store: 'ready' };
   } catch {
-    return false;
+    return fallbackPaywallPlans();
+  }
+}
+
+export type PurchaseResult = 'purchased' | 'cancelled' | 'failed';
+
+function cancelled(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const err = e as { userCancelled?: boolean | null; code?: string };
+  return err.userCancelled === true || err.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
+}
+
+/** Purchase one offering package. Returns whether the premium entitlement is now active. */
+export async function purchaseOffer(pkg: PurchasesPackage): Promise<PurchaseResult> {
+  if (!initPurchases()) return 'failed';
+  try {
+    const { customerInfo } = await Purchases.purchasePackage(pkg);
+    return customerInfo.entitlements.active[ENTITLEMENT] ? 'purchased' : 'failed';
+  } catch (e) {
+    return cancelled(e) ? 'cancelled' : 'failed';
   }
 }
 
