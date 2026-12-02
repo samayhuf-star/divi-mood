@@ -11,6 +11,8 @@ import Journal from './src/screens/Journal';
 import Partner from './src/screens/Partner';
 import Settings from './src/screens/Settings';
 import Paywall from './src/screens/Paywall';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { freeState, isFreeTab } from './src/engine/freeWindow';
 import { C, cardShadow, serif } from './src/theme';
 import PersonForm from './src/components/PersonForm';
 import MoodPicker from './src/components/MoodPicker';
@@ -32,6 +34,8 @@ const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.Reac
   { id: 'settings', label: 'Settings', Icon: GearIcon },
 ];
 
+const FREE_START_KEY = 'divi-free-start-v1';
+
 function Root() {
   const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood } = useStore();
   const [alertsOn] = useAlertSetting();
@@ -43,8 +47,16 @@ function Root() {
   const [premium, setPremium] = useState(Platform.OS === 'web');
   const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web');
   const [paywall, setPaywall] = useState(false);
+  /** When the first paywall was closed. undefined while loading, null if never. */
+  const [freeStart, setFreeStart] = useState<number | null | undefined>(Platform.OS === 'web' ? null : undefined);
   const [moodOpen, setMoodOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(FREE_START_KEY)
+      .then((v) => { const n = v ? Number(v) : NaN; setFreeStart(Number.isFinite(n) ? n : null); })
+      .catch(() => setFreeStart(null));
+  }, []);
 
   useEffect(() => {
     initPurchases();
@@ -87,6 +99,13 @@ function Root() {
     setSlots(await getSlots());
   };
   const unlock = () => setPaywall(true);
+  const startFree = () => {
+    const t = Date.now();
+    setFreeStart(t);
+    AsyncStorage.setItem(FREE_START_KEY, String(t)).catch(() => {});
+  };
+  const free = freeState(freeStart);
+  const locked = !premium; // free mode: Partner, tips and invite open the paywall
   const addPerson = async () => {
     const n = Platform.OS === 'web' ? 99 : await getSlots();
     setSlots(n);
@@ -95,7 +114,9 @@ function Root() {
   };
   const restore = async () => { if (await restorePurchases()) setPremium(true); };
 
-  const header = { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };
+  const header = locked
+    ? { tipsOn, onTips: unlock, onInvite: unlock }
+    : { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };
   const route = appRoute({
     ready,
     entitlementReady,
@@ -103,6 +124,7 @@ function Root() {
     onboarded,
     hasProfile: profiles.length > 0,
     entitled: premium,
+    free,
   });
 
   if (route === 'loading') {
@@ -116,7 +138,7 @@ function Root() {
     return <Onboarding phase="slides" onDone={() => {}} />;
   }
   if (route === 'paywall') {
-    return <Paywall hard visible onClose={() => {}} onChanged={refreshPurchases} />;
+    return <Paywall inline visible onClose={startFree} onChanged={refreshPurchases} />;
   }
   if (route === 'setup') {
     return <Onboarding phase="setup" onDone={() => {}} />;
@@ -157,7 +179,7 @@ function Root() {
               const on = tab === t.id;
               const color = on ? C.solid : C.sub;
               return (
-                <Pressable key={t.id} style={s.tab} onPress={() => setTab(t.id)} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }}>
+                <Pressable key={t.id} style={s.tab} onPress={() => (locked && !isFreeTab(t.id) ? unlock() : setTab(t.id))} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }}>
                   <View style={[s.tabIcon, on && s.tabIconOn]}>
                     <t.Icon color={color} />
                   </View>

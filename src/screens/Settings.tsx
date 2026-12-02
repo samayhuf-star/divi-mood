@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, ESTIMATE, cardShadow, serif } from '../theme';
 import { useStore, startsFromFlows } from '../store';
 import { useSoundSetting } from '../sound';
 import { useAlertSetting, useTipSetting } from '../notifications';
-import { openCustomerCenter } from '../purchases';
+import type { PurchasesPackage } from 'react-native-purchases';
+import { buyPackage, loadLifetimeUpgrade, openCustomerCenter } from '../purchases';
 import { shareApp } from '../share';
 import DoctorSummary from '../components/DoctorSummary';
 
@@ -35,6 +36,22 @@ export default function Settings({
   const [soundOn, setSoundOn] = useSoundSetting();
   const [alertsOn, setAlertsOn] = useAlertSetting();
   const [tipsOn, setTipsOn] = useTipSetting();
+  // Lifetime is offered only to people who already pay (weekly, monthly or yearly).
+  const [lifetime, setLifetime] = useState<PurchasesPackage | null>(null);
+  const [lifetimeBusy, setLifetimeBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (premium) loadLifetimeUpgrade().then((p) => { if (live) setLifetime(p); });
+    else setLifetime(null);
+    return () => { live = false; };
+  }, [premium]);
+  const buyLifetime = async () => {
+    if (!lifetime) return;
+    setLifetimeBusy(true);
+    const ok = await buyPackage(lifetime);
+    setLifetimeBusy(false);
+    if (ok) setLifetime(null);
+  };
 
   const reset = () => {
     const run = () => { wipe(); setConfirm(false); };
@@ -107,6 +124,12 @@ export default function Settings({
             <Text style={s.solidTxt}>Try free for 7 days</Text>
           </Pressable>
         )}
+        {premium && lifetime && (
+          <Pressable style={s.solid} disabled={lifetimeBusy} onPress={buyLifetime} accessibilityLabel="Upgrade to Lifetime">
+            <Text style={s.solidTxt}>Upgrade to Lifetime · {lifetime.product.priceString} once</Text>
+          </Pressable>
+        )}
+        {premium && lifetime && <Text style={s.small}>A one-time purchase. Cancel your current plan in the App Store so it does not renew.</Text>}
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
         {Platform.OS !== 'web' && <Pressable onPress={openCustomerCenter} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
       </View>
