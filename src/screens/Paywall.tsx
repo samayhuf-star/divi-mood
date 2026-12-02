@@ -6,6 +6,7 @@ import type { PurchasesPackage } from 'react-native-purchases';
 import Penguin from '../components/Penguin';
 import { C, cardShadow, serif } from '../theme';
 import { buyPackage, loadPackages, restorePurchases, showPaywall } from '../purchases';
+import { PAYWALL_CLOSE_DELAY_MS } from '../engine/freeWindow';
 
 /** Existing trial line, plus Apple's auto-renewing subscription disclosure. */
 export const SUBSCRIPTION_DISCLOSURE = '7-day free trial on each plan. Cancel any time in the App Store. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. You can manage or cancel in your App Store account settings.';
@@ -22,14 +23,24 @@ function bestValue(pkg: PurchasesPackage): boolean {
 }
 
 export default function Paywall({
-  visible, onClose, onChanged, hard = false,
+  visible, onClose, onChanged, hard = false, inline = false, freeOver = false,
 }: {
   visible: boolean;
   onClose: () => void;
   onChanged: () => void | Promise<void>;
-  /** Post-onboarding gate: no skip, close, or back bypass. */
+  /** No close button and no back bypass (the 3 free days are used up). */
   hard?: boolean;
+  /** Render as a full screen in place instead of a modal (the post-onboarding gate). */
+  inline?: boolean;
+  /** Shows that the free days are over. */
+  freeOver?: boolean;
 }) {
+  const [canClose, setCanClose] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    const t = setTimeout(() => setCanClose(true), PAYWALL_CLOSE_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [visible]);
   const [packages, setPackages] = useState<PurchasesPackage[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -49,6 +60,7 @@ export default function Paywall({
     setUnavailable(false);
   } else if (!visible && seen) {
     setSeen(false);
+    setCanClose(false);
   }
 
   useEffect(() => {
@@ -65,16 +77,19 @@ export default function Paywall({
   }, [visible, query]);
 
   useEffect(() => {
-    if (!visible || !hard) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!hard && canClose) onClose();
+      return true;
+    });
     return () => sub.remove();
-  }, [visible, hard]);
+  }, [visible, hard, canClose, onClose]);
 
   const buy = async (pkg: PurchasesPackage) => {
     setBusy(true);
     const ok = await buyPackage(pkg);
     setBusy(false);
-    if (ok) { await onChanged(); if (!hard) onClose(); }
+    if (ok) { await onChanged(); if (!hard && !inline) onClose(); }
     else setNote('The store did not finish that purchase. You can try again, or restore.');
   };
 
@@ -82,7 +97,7 @@ export default function Paywall({
     setBusy(true);
     const ok = await restorePurchases();
     setBusy(false);
-    if (ok) { await onChanged(); if (!hard) onClose(); }
+    if (ok) { await onChanged(); if (!hard && !inline) onClose(); }
     else setNote('No active purchase was found to restore.');
   };
 
@@ -90,17 +105,20 @@ export default function Paywall({
     setBusy(true);
     const ok = await showPaywall();
     setBusy(false);
-    if (ok) { await onChanged(); if (!hard) onClose(); }
+    if (ok) { await onChanged(); if (!hard && !inline) onClose(); }
     else setNote('Plans are unavailable right now. Check your connection and try again.');
   };
 
   const body = (
     <LinearGradient colors={['#E4EEF8', '#F4F7FB', '#F6F1FA']} style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+        {!hard && canClose && (
+          <Pressable onPress={onClose} hitSlop={14} style={s.x} accessibilityRole="button" accessibilityLabel="Close paywall"><Text style={s.xTxt}>✕</Text></Pressable>
+        )}
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Plus</Text>
-          <Text style={s.sub}>Your gentle place for moods and cycles. Notes stay on this phone.</Text>
+          <Text style={s.sub}>{freeOver ? 'Your 3 free days are over. Start your free trial to keep Divi, your calendar and your notes.' : 'Your gentle place for moods and cycles. Notes stay on this phone.'}</Text>
           <View style={[s.card, cardShadow]}>
             {BENEFITS.map((line) => (
               <Text key={line} style={s.item}>·  {line}</Text>
@@ -141,15 +159,12 @@ export default function Paywall({
           </Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} accessibilityLabel="Terms of Use"><Text style={s.link}>Terms of Use</Text></Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} accessibilityLabel="Privacy Policy"><Text style={s.link}>Privacy Policy</Text></Pressable>
-          {!hard && (
-            <Pressable onPress={onClose} style={s.close} accessibilityLabel="Close paywall"><Text style={s.closeTxt}>Not now</Text></Pressable>
-          )}
         </ScrollView>
       </SafeAreaView>
     </LinearGradient>
   );
 
-  if (hard) return visible ? body : null;
+  if (hard || inline) return visible ? body : null;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -159,6 +174,8 @@ export default function Paywall({
 }
 
 const s = StyleSheet.create({
+  x: { position: 'absolute', top: 8, right: 16, zIndex: 5, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.75)' },
+  xTxt: { color: C.sub, fontSize: 15, fontWeight: '700' },
   scroll: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, alignItems: 'center' },
   h: { ...serif, fontSize: 36, color: C.ink, marginTop: 4 },
   sub: { color: C.sub, textAlign: 'center', marginTop: 6, lineHeight: 20, paddingHorizontal: 8 },
@@ -177,6 +194,4 @@ const s = StyleSheet.create({
   link: { color: C.pink, fontWeight: '700', fontSize: 15, marginTop: 12 },
   soft: { marginTop: 12, backgroundColor: C.cta, borderRadius: 16, paddingVertical: 12, alignItems: 'center' },
   softTxt: { color: C.ctaText, fontWeight: '800' },
-  close: { marginTop: 8, paddingVertical: 8 },
-  closeTxt: { color: C.sub, fontWeight: '700' },
 });
