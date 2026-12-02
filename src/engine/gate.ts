@@ -6,8 +6,8 @@ export type AppRoute = 'loading' | 'onboarding' | 'paywall' | 'setup' | 'app';
 /**
  * Post-onboarding route.
  * The pastel intro (version 2) always comes first.
- * Without Divi Plus the paywall shows next. Closing it (after 3 seconds) starts 3 days of
- * free mode (one person, daily mood, cycle calendar). After those 3 days the paywall stays.
+ * Without Divi Plus the paywall shows next. Closing it (after 3 seconds) starts free mode,
+ * which has no time limit. Locked features reopen the paywall.
  * A new install still sets up a profile after the paywall, without clearing logs.
  */
 export function appRoute(input: {
@@ -32,5 +32,3 @@ export function appRoute(input: {
   return 'app';
 }
 
-/** The gate paywall can be closed only before free mode has been used. */
-export const gatePaywallClosable = (free: FreeState) => free === 'none';

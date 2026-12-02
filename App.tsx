@@ -49,7 +49,6 @@ function Root() {
   const [paywall, setPaywall] = useState(false);
   /** When the first paywall was closed. undefined while loading, null if never. */
   const [freeStart, setFreeStart] = useState<number | null | undefined>(Platform.OS === 'web' ? null : undefined);
-  const [now, setNow] = useState(() => Date.now());
   const [moodOpen, setMoodOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
 
@@ -57,9 +56,6 @@ function Root() {
     AsyncStorage.getItem(FREE_START_KEY)
       .then((v) => { const n = v ? Number(v) : NaN; setFreeStart(Number.isFinite(n) ? n : null); })
       .catch(() => setFreeStart(null));
-    // Re-check the free window when the app comes back to the foreground.
-    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') setNow(Date.now()); });
-    return () => sub.remove();
   }, []);
 
   useEffect(() => {
@@ -106,11 +102,10 @@ function Root() {
   const startFree = () => {
     const t = Date.now();
     setFreeStart(t);
-    setNow(t);
     AsyncStorage.setItem(FREE_START_KEY, String(t)).catch(() => {});
   };
-  const free = freeState(freeStart, now);
-  const locked = !premium; // free mode: only Home, Calendar and Settings
+  const free = freeState(freeStart);
+  const locked = !premium; // free mode: Partner, tips and invite open the paywall
   const addPerson = async () => {
     const n = Platform.OS === 'web' ? 99 : await getSlots();
     setSlots(n);
@@ -143,7 +138,7 @@ function Root() {
     return <Onboarding phase="slides" onDone={() => {}} />;
   }
   if (route === 'paywall') {
-    return <Paywall inline hard={free !== 'none'} freeOver={free === 'over'} visible onClose={startFree} onChanged={refreshPurchases} />;
+    return <Paywall inline visible onClose={startFree} onChanged={refreshPurchases} />;
   }
   if (route === 'setup') {
     return <Onboarding phase="setup" onDone={() => {}} />;

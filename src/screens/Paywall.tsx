@@ -12,9 +12,9 @@ import { PAYWALL_CLOSE_DELAY_MS } from '../engine/freeWindow';
 export const SUBSCRIPTION_DISCLOSURE = '7-day free trial on each plan. Cancel any time in the App Store. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. You can manage or cancel in your App Store account settings.';
 
 const BENEFITS = [
-  'A private mood journal on this phone',
-  'Cycle notes from the dates you log',
-  'A 7-day look at what you have written',
+  'The cycle estimate meter',
+  'A 7-day look at your moods, with gentle tips',
+  'Partner mode, to share how today feels',
 ];
 
 function bestValue(pkg: PurchasesPackage): boolean {
@@ -23,17 +23,15 @@ function bestValue(pkg: PurchasesPackage): boolean {
 }
 
 export default function Paywall({
-  visible, onClose, onChanged, hard = false, inline = false, freeOver = false,
+  visible, onClose, onChanged, hard = false, inline = false,
 }: {
   visible: boolean;
   onClose: () => void;
   onChanged: () => void | Promise<void>;
-  /** No close button and no back bypass (the 3 free days are used up). */
+  /** No close button and no back bypass. */
   hard?: boolean;
   /** Render as a full screen in place instead of a modal (the post-onboarding gate). */
   inline?: boolean;
-  /** Shows that the free days are over. */
-  freeOver?: boolean;
 }) {
   const [canClose, setCanClose] = useState(false);
   useEffect(() => {
@@ -66,7 +64,7 @@ export default function Paywall({
   useEffect(() => {
     if (!visible || query === 0) return;
     let alive = true;
-    loadPackages().then((r) => {
+    loadPackages({ lifetime: false }).then((r) => {
       if (!alive) return;
       const list = [...r.packages].sort((a, b) => Number(bestValue(b)) - Number(bestValue(a)));
       setPackages(list);
@@ -118,7 +116,7 @@ export default function Paywall({
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Plus</Text>
-          <Text style={s.sub}>{freeOver ? 'Your 3 free days are over. Start your free trial to keep Divi, your calendar and your notes.' : 'Your gentle place for moods and cycles. Notes stay on this phone.'}</Text>
+          <Text style={s.sub}>Your gentle place for moods and cycles. Notes stay on this phone.</Text>
           <View style={[s.card, cardShadow]}>
             {BENEFITS.map((line) => (
               <Text key={line} style={s.item}>·  {line}</Text>

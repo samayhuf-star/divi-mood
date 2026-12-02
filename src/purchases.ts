@@ -104,18 +104,41 @@ export async function openCustomerCenter(): Promise<void> {
   } catch { /* ignore */ }
 }
 
-/** Offerings for the in-app paywall. Empty when offline or not configured. */
-export async function loadPackages(): Promise<{ packages: PurchasesPackage[]; unavailable: boolean }> {
+/** True for the one-time Lifetime package. */
+export function isLifetimePackage(p: PurchasesPackage): boolean {
+  return String(p.packageType) === 'LIFETIME' || /lifetime/i.test(`${p.identifier} ${p.product.identifier}`);
+}
+
+/**
+ * Offerings for the in-app paywall. Empty when offline or not configured.
+ * The paywall sells Weekly, Monthly and Yearly only (lifetime: false); Lifetime is offered in
+ * Settings to people who already pay.
+ */
+export async function loadPackages(opts: { lifetime?: boolean } = {}): Promise<{ packages: PurchasesPackage[]; unavailable: boolean }> {
   if (!initPurchases()) return { packages: [], unavailable: true };
   try {
     const offerings = await Purchases.getOfferings();
     const packages = Object.values(offerings.all ?? {}).flatMap((o) => o?.availablePackages ?? []);
     const unique = new Map<string, PurchasesPackage>();
     for (const p of packages) unique.set(`${p.identifier}:${p.product.identifier}`, p);
-    const list = [...unique.values()];
+    const list = [...unique.values()].filter((p) => (opts.lifetime === false ? !isLifetimePackage(p) : true));
     return { packages: list, unavailable: list.length === 0 };
   } catch {
     return { packages: [], unavailable: true };
+  }
+}
+
+/** The Lifetime package, for paying subscribers in Settings. Null when there is none or the user already owns it. */
+export async function loadLifetimeUpgrade(): Promise<PurchasesPackage | null> {
+  if (Platform.OS === 'web' || !initPurchases()) return null;
+  try {
+    const info = await Purchases.getCustomerInfo();
+    const active = info.entitlements.active[ENTITLEMENT];
+    if (!active || /lifetime/i.test(active.productIdentifier)) return null;
+    const { packages } = await loadPackages();
+    return packages.find(isLifetimePackage) ?? null;
+  } catch {
+    return null;
   }
 }
 
