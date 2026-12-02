@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Penguin from '../components/Penguin';
 import { GlowOrbs, SpringPress } from '../motion';
 import { Sparkle } from '../components/Icons';
 import PersonForm from '../components/PersonForm';
-import { C, ESTIMATE, cardShadow, serif } from '../theme';
-import { useStore, type Mode, type NewPerson } from '../store';
+import { C, serif } from '../theme';
+import { useStore, type Mode } from '../store';
 import { PASTEL_SLIDES, onboardingView, type OnboardingSlide } from '../engine/onboardingFlow';
 import type { MoodLevel } from '../engine/cycle';
 
@@ -19,14 +19,13 @@ const Pill = ({ label, onPress, pale, ghost }: { label: string; onPress: () => v
   </SpringPress>
 );
 
-export default function Onboarding({ introOnly, onDone }: { introOnly?: boolean; onDone: (wantsPremium: boolean) => void }) {
+export default function Onboarding({ phase = 'slides', onDone }: { phase?: 'slides' | 'setup'; onDone: (wantsPremium: boolean) => void }) {
   const { finishOnboarding, acceptDisclaimer, completePastelOnboarding } = useStore();
-  const [step, setStep] = useState(0);
-  const [mode, setMode] = useState<Mode>('self');
-  const [person, setPerson] = useState<NewPerson | null>(null);
+  const [step, setStep] = useState(phase === 'setup' ? PASTEL_SLIDES.length : 0);
+  const [who, setWho] = useState<Mode>('self');
   const { width, height } = useWindowDimensions();
   const peng = Math.min(width * 0.62, height * 0.34, 260);
-  const view = onboardingView(step, !!introOnly);
+  const view = onboardingView(step, phase === 'slides');
 
   const finishIntro = () => {
     acceptDisclaimer();
@@ -34,16 +33,9 @@ export default function Onboarding({ introOnly, onDone }: { introOnly?: boolean;
     onDone(false);
   };
 
-  const finish = (premium: boolean) => {
-    if (!person) return;
-    acceptDisclaimer();
-    finishOnboarding(person);
-    onDone(premium);
-  };
-
   if (view.kind === 'slide') {
     const slide = PASTEL_SLIDES[Math.min(step, PASTEL_SLIDES.length - 1)];
-    const last = !!introOnly && step >= PASTEL_SLIDES.length - 1;
+    const last = step >= PASTEL_SLIDES.length - 1;
     return (
       <LinearGradient colors={['#E4EEF8', '#EEF3FB', '#F7F3FB']} style={{ flex: 1 }}>
         <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
@@ -79,17 +71,17 @@ export default function Onboarding({ introOnly, onDone }: { introOnly?: boolean;
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <Text style={s.h1}>{view.title}</Text>
           <Text style={s.lead}>{view.body}</Text>
-          <Pressable style={[s.choice, mode === 'self' && s.choiceOn]} onPress={() => setMode('self')}>
+          <Pressable style={[s.choice, who === 'self' && s.choiceOn]} onPress={() => setWho('self')}>
             <Text style={s.choiceTitle}>My own cycle</Text>
             <Text style={s.choiceSub}>Log period, flow, and mood. See gentle cycle estimates.</Text>
           </Pressable>
-          <Pressable style={[s.choice, mode === 'partner' && s.choiceOn]} onPress={() => setMode('partner')}>
+          <Pressable style={[s.choice, who === 'partner' && s.choiceOn]} onPress={() => setWho('partner')}>
             <Text style={s.choiceTitle}>Someone I care about</Text>
             <Text style={s.choiceSub}>Answer a few questions. Their penguin shows a likely mood.</Text>
           </Pressable>
         </View>
         <Pill label={view.cta} pale onPress={() => setStep(step + 1)} />
-        <Pill label="Back" ghost onPress={() => setStep(step - 1)} />
+        {phase !== 'setup' && <Pill label="Back" ghost onPress={() => setStep(step - 1)} />}
       </Frame>
     );
   }
@@ -97,52 +89,14 @@ export default function Onboarding({ introOnly, onDone }: { introOnly?: boolean;
   if (view.kind === 'setup') {
     return (
       <Frame>
-        <Text style={[s.h1, { fontSize: 30 }]}>{mode === 'partner' ? 'A few quick questions' : view.title}</Text>
+        <Text style={[s.h1, { fontSize: 30 }]}>{who === 'partner' ? 'A few quick questions' : view.title}</Text>
         <Text style={s.lead}>{view.body}</Text>
-        <PersonForm key={mode} mode={mode} submitLabel="Continue" onSubmit={(p) => { setPerson(p); setStep(step + 1); }} />
+        <PersonForm key={who} mode={who} submitLabel="Continue" onSubmit={(p) => { acceptDisclaimer(); finishOnboarding(p); onDone(false); }} />
       </Frame>
     );
   }
 
-  const partner = mode === 'partner';
-  const rows = partner
-    ? [
-        ['Free forever', 'Today’s mood, the cycle calendar, and logging how they really felt.'],
-        ['Divi Plus', 'A 7-day mood forecast with a simple note for each day. 7-day free trial.'],
-        ['More people', 'Add more people, each with their own penguin. Each extra person is a small monthly add-on.'],
-      ]
-    : [
-        ['Free forever', 'Calendar, period and flow log, moods, Divi, and your history.'],
-        ['Divi Plus', 'A calendar-based estimate meter, mood notes by phase, and a 7-day forecast. 7-day free trial.'],
-        ['More people', 'Add more people, each with their own penguin. Each extra person is a small monthly add-on.'],
-      ];
-
-  return (
-    <Frame>
-      <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
-        <Text style={s.h1}>{view.title}</Text>
-        <View style={[s.card, cardShadow]}>
-          {rows.map(([t, b]) => (
-            <View key={t} style={{ marginBottom: 14 }}>
-              <Text style={s.choiceTitle}>{t}</Text>
-              <Text style={s.choiceSub}>{b}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={[s.card, { backgroundColor: '#F8F1E4' }]}>
-          <Text style={s.choiceTitle}>Good to know</Text>
-          <Text style={[s.choiceSub, { color: C.ink }]}>
-            {partner
-              ? `Mood notes are a light-hearted guess from what you entered. People vary from day to day. ${ESTIMATE}`
-              : `Divi Mood keeps general wellness estimates on this phone. ${ESTIMATE} It is not a method of birth control.`}
-          </Text>
-          <Text style={[s.choiceSub, { marginTop: 8 }]}>Your logs stay on this phone. No account and no server.</Text>
-        </View>
-      </ScrollView>
-      <Pill label="Try Divi Plus free for 7 days" onPress={() => finish(true)} />
-      <Pill label="Continue with free version" ghost onPress={() => finish(false)} />
-    </Frame>
-  );
+  return null;
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
@@ -171,5 +125,4 @@ const s = StyleSheet.create({
   choiceOn: { borderColor: C.solid },
   choiceTitle: { fontSize: 17, fontWeight: '800', color: C.ink },
   choiceSub: { fontSize: 14, color: C.sub, marginTop: 4, lineHeight: 20 },
-  card: { backgroundColor: '#fff', borderRadius: 22, padding: 16, marginTop: 14 },
 });

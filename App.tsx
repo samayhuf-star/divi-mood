@@ -18,7 +18,7 @@ import TipsSheet from './src/components/TipsSheet';
 import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src/components/Icons';
 import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
 import { todayStr } from './src/engine/cycle';
-import { shouldShowPastelOnboarding } from './src/engine/onboardingFlow';
+import { appRoute } from './src/engine/gate';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
 
@@ -40,13 +40,17 @@ function Root() {
   const [slots, setSlots] = useState(Platform.OS === 'web' ? 99 : 1);
   const [tab, setTab] = useState<Tab>('home');
   const [premium, setPremium] = useState(Platform.OS === 'web');
+  const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web');
   const [paywall, setPaywall] = useState(false);
   const [moodOpen, setMoodOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
 
   useEffect(() => {
     initPurchases();
-    if (Platform.OS !== 'web') { isPremium().then(setPremium); getSlots().then(setSlots); }
+    if (Platform.OS !== 'web') {
+      isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
+      getSlots().then(setSlots);
+    }
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
   useEffect(() => {
@@ -90,22 +94,30 @@ function Root() {
   const restore = async () => { if (await restorePurchases()) setPremium(true); };
 
   const header = { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };
-  const showOnboarding = shouldShowPastelOnboarding({ onboardingVersion });
+  const route = appRoute({
+    ready,
+    entitlementReady,
+    onboardingVersion,
+    onboarded,
+    hasProfile: profiles.length > 0,
+    entitled: premium,
+  });
 
-  if (!ready) {
+  if (route === 'loading') {
     return (
       <LinearGradient colors={['#E4EEF8', '#F7F3FB']} style={s.center}>
         <ActivityIndicator color={C.pink} />
       </LinearGradient>
     );
   }
-  if (showOnboarding) {
-    return (
-      <>
-        <Onboarding introOnly={onboarded && profiles.length > 0} onDone={(wantsPremium) => { if (wantsPremium) setPaywall(true); }} />
-        <Paywall visible={paywall} onClose={() => setPaywall(false)} onChanged={refreshPurchases} />
-      </>
-    );
+  if (route === 'onboarding') {
+    return <Onboarding phase="slides" onDone={() => {}} />;
+  }
+  if (route === 'paywall') {
+    return <Paywall hard visible onClose={() => {}} onChanged={refreshPurchases} />;
+  }
+  if (route === 'setup') {
+    return <Onboarding phase="setup" onDone={() => {}} />;
   }
 
   let body: React.ReactNode;
