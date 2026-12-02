@@ -11,7 +11,9 @@
       "bundleIdentifier": "com.samay.wifeymood",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       },
       "entitlements": {
         "aps-environment": "production"
@@ -56,13 +58,6 @@
     },
     "scheme": "wifeymood",
     "plugins": [
-      [
-        "onesignal-expo-plugin",
-        {
-          "mode": "production",
-          "disableLocation": true
-        }
-      ],
       [
         "expo-audio",
         {
