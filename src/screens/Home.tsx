@@ -14,8 +14,10 @@ import ShareScreen from './ShareScreen';
 import { lateStatus } from '../engine/late';
 
 export default function Home({
-  tipsOn, onTips, onInvite, onCalendar, onMood,
+  tipsOn, onTips, onInvite, onCalendar, onMood, onLocked,
 }: {
+  /** Set in free mode: sharing opens the paywall. */
+  onLocked?: () => void;
   tipsOn: boolean;
   onTips: () => void;
   onInvite: () => void;
@@ -80,7 +82,7 @@ export default function Home({
           <Text style={s.feelTxt}>How are you feeling?</Text>
           <Text style={s.feelChev}>›</Text>
         </SpringPress>
-        <Pressable onPress={() => setShareOpen(true)} accessibilityLabel="Share today's mood" style={{ alignSelf: 'center', marginTop: 10 }}>
+        <Pressable onPress={() => (onLocked ? onLocked() : setShareOpen(true))} accessibilityLabel="Share today's mood" style={{ alignSelf: 'center', marginTop: 10 }}>
           <Text style={s.link}>Share today&apos;s mood</Text>
         </Pressable>
 
