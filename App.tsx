@@ -21,6 +21,7 @@ import { todayStr } from './src/engine/cycle';
 import { appRoute } from './src/engine/gate';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
+import { initOneSignal } from './src/onesignal';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -47,6 +48,7 @@ function Root() {
 
   useEffect(() => {
     initPurchases();
+    initOneSignal();
     if (Platform.OS !== 'web') {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
