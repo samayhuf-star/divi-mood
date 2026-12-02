@@ -10,7 +10,11 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.samay.wifeymood",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["remote-notification"]
+      },
+      "entitlements": {
+        "aps-environment": "production"
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -53,6 +57,13 @@
     "scheme": "wifeymood",
     "plugins": [
       [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production",
+          "disableLocation": true
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": false
@@ -88,7 +99,8 @@
       "eas": {
         "projectId": "f984a355-a377-4d44-a4de-907bfd9513e3"
       },
-      "privacyPolicyUrl": "https://klenzer.online/divi-mood/privacy"
+      "privacyPolicyUrl": "https://klenzer.online/divi-mood/privacy",
+      "oneSignalAppId": "02cceabb-43b6-4e90-84d1-14afc6f2d716"
     },
     "owner": "krosz",
     "description": "Divi Mood is a mood and cycle tracker with Divi the penguin. Log how you feel each day and see your patterns."
