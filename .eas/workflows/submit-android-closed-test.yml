@@ -4,6 +4,8 @@ jobs:
   submit_android:
     name: Submit to Play closed testing
     type: submit
+    env:
+      EXPO_DEBUG: "1"
     params:
       build_id: 0b70732c-126c-4566-8fa7-a680053461f2
       profile: production
