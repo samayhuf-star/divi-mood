@@ -6,14 +6,18 @@ import Purchases, { type PurchasesPackage } from 'react-native-purchases';
 // called "premium". Plans: $2.99/week, $5.99/month, $29.99/year (7-day free trial on each), $39.99 lifetime. See PRICING.md.
 export const ENTITLEMENT = 'premium';
 const IOS_KEY = process.env.EXPO_PUBLIC_RC_IOS_KEY ?? '';
+// Google Play public SDK key (goog_...) from the "Divi Mood (Play Store)" app in RevenueCat.
+// Set it as the EAS environment variable EXPO_PUBLIC_RC_ANDROID_KEY (production) on expo.dev.
+const ANDROID_KEY = process.env.EXPO_PUBLIC_RC_ANDROID_KEY ?? '';
+const RC_KEY = Platform.OS === 'android' ? ANDROID_KEY : IOS_KEY;
 
 let configured = false;
 export function initPurchases(): boolean {
-  if (Platform.OS === 'web' || configured || !IOS_KEY) return configured;
+  if (Platform.OS === 'web' || configured || !RC_KEY) return configured;
   try {
     if (__DEV__) Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG);
-    Purchases.configure({ apiKey: IOS_KEY });
-    Purchases.enableAdServicesAttributionTokenCollection().catch(() => {}); // Apple Search Ads attribution (no ATT prompt needed)
+    Purchases.configure({ apiKey: RC_KEY });
+    if (Platform.OS === 'ios') Purchases.enableAdServicesAttributionTokenCollection().catch(() => {}); // Apple Search Ads attribution (no ATT prompt needed)
     configured = true;
   } catch {
     configured = false;
