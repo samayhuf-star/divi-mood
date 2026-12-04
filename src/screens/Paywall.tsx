@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, BackHandler, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { PurchasesPackage } from 'react-native-purchases';
@@ -8,7 +8,8 @@ import { C, cardShadow, serif } from '../theme';
 import { buyPackage, loadPackages, restorePurchases, showPaywall } from '../purchases';
 import { PAYWALL_CLOSE_DELAY_MS } from '../engine/freeWindow';
 
-/** Existing trial line, plus Apple's auto-renewing subscription disclosure. */
+/** Existing trial line, plus the store's auto-renewing subscription disclosure (Apple on iOS, Google Play on Android). */
+export const SUBSCRIPTION_DISCLOSURE_ANDROID = '7-day free trial on each plan. Payment is charged to your Google Play account at confirmation of purchase, after the free trial ends. The subscription renews automatically unless you cancel before the end of the current period. You can manage or cancel any time in Google Play > Payments & subscriptions.';
 export const SUBSCRIPTION_DISCLOSURE = '7-day free trial on each plan. Cancel any time in the App Store. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. You can manage or cancel in your App Store account settings.';
 
 const BENEFITS = [
@@ -121,7 +122,7 @@ export default function Paywall({
             {BENEFITS.map((line) => (
               <Text key={line} style={s.item}>·  {line}</Text>
             ))}
-            <Text style={s.fine}>{SUBSCRIPTION_DISCLOSURE}</Text>
+            <Text style={s.fine}>{Platform.OS === 'android' ? SUBSCRIPTION_DISCLOSURE_ANDROID : SUBSCRIPTION_DISCLOSURE}</Text>
           </View>
 
           {loading && <ActivityIndicator color={C.pink} style={{ marginTop: 18 }} />}

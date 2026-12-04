@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { HeaderActions } from '../components/HeaderActions';
 import MessageIdeas from '../components/MessageIdeas';
 import { SpringPress } from '../motion';
@@ -8,6 +8,7 @@ import { useStore, startsFromFlows } from '../store';
 import { cycleInfoFor, todayStr } from '../engine/cycle';
 import { makeCode, parseCode } from '../shareCode';
 import { shareApp, shareInvite } from '../share';
+import { storeName } from '../engine/storeLinks';
 
 export default function Partner({
   tipsOn, onTips, onAdd, slots,
@@ -44,7 +45,7 @@ export default function Partner({
 
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Invite friends</Text>
-        <Text style={s.small}>Share Divi with a warm note and the App Store link. Your logs are not included.</Text>
+        <Text style={s.small}>Share Divi with a warm note and the {storeName(Platform.OS)} link. Your logs are not included.</Text>
         <SpringPress block onPress={() => shareApp()} accessibilityLabel="Invite friends" style={s.cta}>
           <Text style={s.ctaTxt}>Share Divi Mood</Text>
         </SpringPress>

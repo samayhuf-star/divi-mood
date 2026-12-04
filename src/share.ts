@@ -6,6 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import type { MoodLevel } from './engine/cycle';
 import { moodName } from './engine/cycle';
 import { APP_STORE_LINK, shareAppMessage } from './engine/shareCopy';
+import { storeLink } from './engine/storeLinks';
 
 export { APP_STORE_LINK, shareAppMessage };
 
@@ -87,11 +88,11 @@ export async function copyLink(): Promise<boolean> {
   try { await Clipboard.setStringAsync(APP_LINK); return true; } catch { return false; }
 }
 
-/** Native share sheet with a warm note and the App Store link. */
+/** Native share sheet with a warm note and the store link for this phone (Google Play on Android). */
 export async function shareApp(): Promise<void> {
-  const message = shareAppMessage();
+  const message = shareAppMessage(Platform.OS);
   try {
-    if (Platform.OS === 'ios') await Share.share({ message });
-    else await Share.share({ message, url: APP_STORE_LINK });
+    if (Platform.OS === 'ios' || Platform.OS === 'android') await Share.share({ message });
+    else await Share.share({ message, url: storeLink(Platform.OS) });
   } catch { /* dismissed or unavailable */ }
 }

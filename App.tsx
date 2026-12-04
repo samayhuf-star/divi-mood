@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -21,9 +21,14 @@ import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src
 import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
 import { todayStr } from './src/engine/cycle';
 import { appRoute } from './src/engine/gate';
+import { TOUR_STEPS } from './src/engine/tour';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
+import AppTour, { useTour } from './src/components/AppTour';
+import { backAction } from './src/engine/backNav';
+import { useExitConfirmSetting } from './src/exitPrompt';
+import { maybeAskForReview } from './src/review';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -35,6 +40,7 @@ const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.Reac
 ];
 
 const FREE_START_KEY = 'divi-free-start-v1';
+const TOUR_TAB: Tab[] = TOUR_STEPS.map((step) => step.tab);
 
 function Root() {
   const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood } = useStore();
@@ -127,6 +133,40 @@ function Root() {
     free,
   });
 
+  const tour = useTour(route === 'app' && !restarting && !adding);
+  const [confirmExit] = useExitConfirmSetting();
+  const touring = tour.step !== null;
+
+  // Android back button: close a sheet or the tour, go back to Home, then ask before closing.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || route !== 'app') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const action = backAction({ tab, sheetOpen: restarting || adding || touring, confirmExit });
+      if (action === 'closeSheet') {
+        if (touring) tour.finish();
+        else { setRestarting(false); setAdding(false); }
+        return true;
+      }
+      if (action === 'goHome') { setTab('home'); return true; }
+      if (action === 'confirmExit') {
+        Alert.alert('Close Divi Mood?', 'Your moods and notes are saved on this phone.', [
+          { text: 'Stay', style: 'cancel' },
+          { text: 'Close', style: 'destructive', onPress: () => BackHandler.exitApp() },
+        ]);
+        return true;
+      }
+      return false; // let Android close the app
+    });
+    return () => sub.remove();
+  }, [route, tab, restarting, adding, touring, confirmExit, tour]);
+
+  // Keep the screen behind the tour in step with it (Partner stays put in free mode).
+  useEffect(() => {
+    if (tour.step === null) return;
+    const id = TOUR_TAB[tour.step];
+    if (id && (!locked || isFreeTab(id))) setTab(id);
+  }, [tour.step]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (route === 'loading') {
     return (
       <LinearGradient colors={['#E4EEF8', '#F7F3FB']} style={s.center}>
@@ -165,7 +205,7 @@ function Root() {
   else if (tab === 'calendar') body = <Cycle {...header} premium={premium} onUnlock={unlock} />;
   else if (tab === 'journal') body = <Journal {...header} onMood={() => setMoodOpen(true)} />;
   else if (tab === 'partner') body = <Partner tipsOn={tipsOn} onTips={() => setTipsOpen(true)} onAdd={addPerson} slots={slots} />;
-  else body = <Settings premium={premium} onUnlock={unlock} onRestore={restore} onRestart={() => setRestarting(true)} />;
+  else body = <Settings premium={premium} onUnlock={unlock} onRestore={restore} onRestart={() => setRestarting(true)} onReplayTour={() => { setTab('home'); tour.replay(); }} />;
 
   return (
     <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} locations={[0, 0.55, 1]} style={{ flex: 1 }}>
@@ -194,7 +234,11 @@ function Root() {
         visible={moodOpen}
         current={moods[todayStr()] ?? null}
         onCancel={() => setMoodOpen(false)}
-        onConfirm={(level) => { setMood(todayStr(), level); setMoodOpen(false); }}
+        onConfirm={(level) => {
+          setMood(todayStr(), level);
+          setMoodOpen(false);
+          maybeAskForReview(Object.keys({ ...moods, [todayStr()]: level }).length);
+        }}
       />
       <TipsSheet
         visible={tipsOpen}
@@ -204,6 +248,7 @@ function Root() {
         onSettings={() => { setTipsOpen(false); setTab('settings'); }}
       />
       <Paywall visible={paywall} onClose={() => setPaywall(false)} onChanged={refreshPurchases} />
+      {touring && !restarting && !adding && <AppTour step={tour.step as number} onNext={tour.next} onSkip={tour.finish} />}
     </LinearGradient>
   );
 }

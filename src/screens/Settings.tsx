@@ -7,6 +7,9 @@ import { useAlertSetting, useTipSetting } from '../notifications';
 import type { PurchasesPackage } from 'react-native-purchases';
 import { buyPackage, loadLifetimeUpgrade, openCustomerCenter } from '../purchases';
 import { shareApp } from '../share';
+import { rateApp } from '../review';
+import { useExitConfirmSetting } from '../exitPrompt';
+import { storeName } from '../engine/storeLinks';
 import DoctorSummary from '../components/DoctorSummary';
 
 function Step({ label, v, min, max, onChange }: { label: string; v: number; min: number; max: number; onChange: (n: number) => void }) {
@@ -23,13 +26,16 @@ function Step({ label, v, min, max, onChange }: { label: string; v: number; min:
 }
 
 export default function Settings({
-  premium, onUnlock, onRestore, onRestart,
+  premium, onUnlock, onRestore, onRestart, onReplayTour,
 }: {
   premium: boolean;
   onUnlock: () => void;
   onRestore: () => void;
   onRestart: () => void;
+  onReplayTour: () => void;
 }) {
+  const [confirmExit, setConfirmExit] = useExitConfirmSetting();
+  const store = storeName(Platform.OS);
   const { settings, setSettings, wipe, profiles, activeId, removeProfile, name, flows } = useStore();
   const [confirm, setConfirm] = useState(false);
   const [docOpen, setDocOpen] = useState(false);
@@ -75,7 +81,22 @@ export default function Settings({
         <Pressable style={s.soft} onPress={() => shareApp()} accessibilityLabel="Share app">
           <Text style={s.softTxt}>Share App</Text>
         </Pressable>
-        <Text style={s.small}>Opens the share sheet with a note and the App Store link.</Text>
+        <Text style={s.small}>Opens the share sheet with a note and the {store} link.</Text>
+        {Platform.OS !== 'web' && (
+          <Pressable style={s.outline} onPress={() => rateApp()} accessibilityLabel="Rate Divi Mood">
+            <Text style={s.outlineTxt}>Rate Divi Mood</Text>
+          </Pressable>
+        )}
+        {Platform.OS !== 'web' && <Text style={s.small}>Opens Divi Mood on {store}, where you can leave a rating or review.</Text>}
+      </View>
+
+      <View style={[s.card, cardShadow]}>
+        <Text style={s.title}>Help</Text>
+        <Pressable onPress={onReplayTour} accessibilityLabel="Show the app tour again" style={s.outline}>
+          <Text style={s.outlineTxt}>Show the app tour again</Text>
+        </Pressable>
+        <Text style={s.small}>A quick walk through Home, Calendar, Journal, Partner, and Settings.</Text>
+        {Platform.OS === 'android' && <Toggle label="Ask before closing with the back button" on={confirmExit} onPress={() => setConfirmExit(!confirmExit)} />}
       </View>
 
       <View style={[s.card, cardShadow]}>
@@ -129,7 +150,7 @@ export default function Settings({
             <Text style={s.solidTxt}>Upgrade to Lifetime · {lifetime.product.priceString} once</Text>
           </Pressable>
         )}
-        {premium && lifetime && <Text style={s.small}>A one-time purchase. Cancel your current plan in the App Store so it does not renew.</Text>}
+        {premium && lifetime && <Text style={s.small}>A one-time purchase. Cancel your current plan in {store} so it does not renew.</Text>}
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
         {Platform.OS !== 'web' && <Pressable onPress={openCustomerCenter} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
       </View>
