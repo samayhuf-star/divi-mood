@@ -111,9 +111,12 @@ export default function Paywall({
   const body = (
     <LinearGradient colors={['#E4EEF8', '#F4F7FB', '#F6F1FA']} style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-        {!hard && canClose && (
-          <Pressable onPress={onClose} hitSlop={14} style={s.x} accessibilityRole="button" accessibilityLabel="Close paywall"><Text style={s.xTxt}>✕</Text></Pressable>
-        )}
+        {/* In the layout flow (not absolute) so it sits below the status bar and stays tappable. */}
+        <View style={s.topRow}>
+          {!hard && canClose && (
+            <Pressable onPress={onClose} hitSlop={14} style={s.x} accessibilityRole="button" accessibilityLabel="Close paywall"><Text style={s.xTxt}>✕</Text></Pressable>
+          )}
+        </View>
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Plus</Text>
@@ -173,7 +176,8 @@ export default function Paywall({
 }
 
 const s = StyleSheet.create({
-  x: { position: 'absolute', top: 8, right: 16, zIndex: 5, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.75)' },
+  topRow: { height: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16 },
+  x: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.75)' },
   xTxt: { color: C.sub, fontSize: 15, fontWeight: '700' },
   scroll: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, alignItems: 'center' },
   h: { ...serif, fontSize: 36, color: C.ink, marginTop: 4 },
