@@ -209,9 +209,8 @@ async function syncBody(people: AlertPerson[], prefs: ReminderPrefs, ask: boolea
     if (!anyOn) return;
     const ok = await allowed(ask);
     if (!ok) return;
-    let used = 0;
-    used += await scheduleCycle(people, prefs, CYCLE_SLOTS);
-    if (prefs.moodAlerts) used += await scheduleMood(people, Math.max(8, MOOD_SLOTS - Math.max(0, used - 20)));
+    const cycleCount = await scheduleCycle(people, prefs, CYCLE_SLOTS);
+    if (prefs.moodAlerts) await scheduleMood(people, Math.max(8, MOOD_SLOTS - Math.max(0, cycleCount - 20)));
     if (prefs.tips) await scheduleTips();
   } catch { /* notifications are best-effort; never crash the app */ }
 }

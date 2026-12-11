@@ -53,16 +53,14 @@ export default function Settings({
   const [tipsOn, setTipsOn] = useTipSetting();
   const [lock, setLock] = useState<LockSettings>(getLockSettings());
   const [pinDraft, setPinDraft] = useState('');
-  const [lastDraft, setLastDraft] = useState(periodStarts[periodStarts.length - 1] ?? todayStr());
+  const lastLogged = periodStarts[periodStarts.length - 1] ?? todayStr();
+  const [lastDraft, setLastDraft] = useState(lastLogged);
   const [bioAvailable, setBioAvailable] = useState(false);
 
   useEffect(() => subscribeLock(setLock), []);
   useEffect(() => {
     canUseBiometrics().then(setBioAvailable).catch(() => setBioAvailable(false));
   }, []);
-  useEffect(() => {
-    setLastDraft(periodStarts[periodStarts.length - 1] ?? todayStr());
-  }, [periodStarts]);
 
   if (notifOpen) {
     return <NotificationsSettings onBack={() => setNotifOpen(false)} />;
@@ -148,6 +146,11 @@ export default function Settings({
           style={s.input}
           accessibilityLabel="Last period start date"
         />
+        {lastDraft !== lastLogged && (
+          <Pressable onPress={() => setLastDraft(lastLogged)} accessibilityLabel="Reset to logged last period" style={{ paddingVertical: 6 }}>
+            <Text style={s.link}>Use logged date ({lastLogged})</Text>
+          </Pressable>
+        )}
         <Pressable onPress={saveLastPeriod} accessibilityLabel="Save last period date" style={s.outline}>
           <Text style={s.outlineTxt}>Save last period date</Text>
         </Pressable>
