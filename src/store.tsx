@@ -2,9 +2,25 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_SETTINGS, type CycleSettings, type DateStr, type MoodLevel, addDays, diffDays } from './engine/cycle';
 import type { Flow } from './theme';
-import { cancelAllMoodAlerts, clearTipPreference } from './notifications';
+import { cancelAllMoodAlerts, clearTipPreference, clearReminderPrefs } from './notifications';
 import { DATA_KEY, freshData, migrate, RESET_KEYS, type StoredData } from './engine/persist';
 import { PASTEL_ONBOARDING_VERSION, markPastelOnboarding } from './engine/onboardingFlow';
+import {
+  deletePeriod,
+  markPeriodEnded,
+  markPeriodStarted,
+  periodsFromFlows,
+  setPeriodRange,
+  type PeriodSpan,
+} from './engine/periods';
+import {
+  setEnergy,
+  toggleSymptom,
+  type DaySymptoms,
+  type EnergyLevel,
+  type SymptomId,
+} from './engine/symptoms';
+import { clearAppLock } from './appLock';
 
 // All data lives on the device only. No account, no server, nothing shared.
 export type Mode = 'self' | 'partner'; // self = own cycle, partner = someone else's mood forecast from what the user enters
@@ -17,6 +33,7 @@ export interface Profile {
   flows: Record<DateStr, Flow>;
   moods: Record<DateStr, MoodLevel>;
   notes: Record<DateStr, string>;
+  symptoms: Record<DateStr, DaySymptoms>;
   settings: CycleSettings;
 }
 
@@ -47,12 +64,26 @@ interface Ctx {
   flows: Record<DateStr, Flow>;
   moods: Record<DateStr, MoodLevel>;
   notes: Record<DateStr, string>;
+  symptoms: Record<DateStr, DaySymptoms>;
   settings: CycleSettings;
   periodStarts: DateStr[];
+  periods: PeriodSpan[];
   setFlow: (d: DateStr, f: Flow | null) => void;
   setMood: (d: DateStr, m: MoodLevel | null) => void;
   setNote: (d: DateStr, text: string) => void;
+  setSymptom: (d: DateStr, id: SymptomId) => void;
+  setDayEnergy: (d: DateStr, energy: EnergyLevel | null) => void;
   setSettings: (s: Partial<CycleSettings>) => void;
+  /** Mark selected day as period start (seeds typical length). */
+  logPeriodStart: (d: DateStr) => void;
+  /** Mark selected day as period end for the open run. */
+  logPeriodEnd: (d: DateStr) => void;
+  /** Replace a past period's date range. */
+  editPeriod: (prevStart: DateStr, start: DateStr, end: DateStr) => void;
+  /** Delete a logged period span. */
+  removePeriod: (start: DateStr) => void;
+  /** Move last period start without wiping moods/notes (Settings). */
+  setLastPeriodDate: (d: DateStr) => void;
   switchProfile: (id: string) => void;
   addProfile: (p: NewPerson) => void;
   removeProfile: (id: string) => void;
@@ -89,6 +120,7 @@ export function makeProfile(p: NewPerson): Profile {
     flows,
     moods: {},
     notes: {},
+    symptoms: {},
     settings: { ...DEFAULT_SETTINGS, cycleLength: p.cycleLength, periodLength: p.periodLength },
   };
 }
@@ -129,6 +161,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const cur = d.profiles.find((x) => x.id === d.activeId) ?? d.profiles[0];
         return { ...d, profiles: d.profiles.map((p) => (p.id === cur?.id ? fn(p) : p)) };
       });
+    const flows = active?.flows ?? {};
     return {
       ready,
       onboarded: data.onboarded,
@@ -138,11 +171,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       name: active?.name ?? '',
       mode: active?.mode ?? 'self',
       irregular: active?.irregular ?? false,
-      flows: active?.flows ?? {},
+      flows,
       moods: active?.moods ?? {},
       notes: active?.notes ?? {},
+      symptoms: active?.symptoms ?? {},
       settings: active?.settings ?? DEFAULT_SETTINGS,
-      periodStarts: startsFromFlows(active?.flows ?? {}),
+      periodStarts: startsFromFlows(flows),
+      periods: periodsFromFlows(flows),
       setFlow: (d, f) => patchActive((p) => { const flows = { ...p.flows }; if (f) flows[d] = f; else delete flows[d]; return { ...p, flows }; }),
       setMood: (d, m) => patchActive((p) => { const moods = { ...p.moods }; if (m) moods[d] = m; else delete moods[d]; return { ...p, moods }; }),
       setNote: (d, text) => patchActive((p) => {
@@ -152,7 +187,47 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         else delete notes[d];
         return { ...p, notes };
       }),
+      setSymptom: (d, id) => patchActive((p) => {
+        const symptoms = { ...(p.symptoms ?? {}) };
+        symptoms[d] = toggleSymptom(symptoms[d], id);
+        return { ...p, symptoms };
+      }),
+      setDayEnergy: (d, energy) => patchActive((p) => {
+        const symptoms = { ...(p.symptoms ?? {}) };
+        const next = setEnergy(symptoms[d], energy);
+        if (!energy && !Object.values(next.flags).some(Boolean)) delete symptoms[d];
+        else symptoms[d] = next;
+        return { ...p, symptoms };
+      }),
       setSettings: (s) => patchActive((p) => ({ ...p, settings: { ...p.settings, ...s } })),
+      logPeriodStart: (d) => patchActive((p) => ({
+        ...p,
+        flows: markPeriodStarted(p.flows, d, p.settings.periodLength),
+      })),
+      logPeriodEnd: (d) => patchActive((p) => ({
+        ...p,
+        flows: markPeriodEnded(p.flows, d),
+      })),
+      editPeriod: (prevStart, start, end) => patchActive((p) => ({
+        ...p,
+        flows: setPeriodRange(p.flows, start, end, prevStart),
+      })),
+      removePeriod: (start) => patchActive((p) => ({
+        ...p,
+        flows: deletePeriod(p.flows, start),
+      })),
+      setLastPeriodDate: (d) => patchActive((p) => {
+        const starts = startsFromFlows(p.flows);
+        const last = starts[starts.length - 1];
+        const len = p.settings.periodLength;
+        if (last) {
+          const spans = periodsFromFlows(p.flows);
+          const span = spans.find((x) => x.start === last);
+          const end = addDays(d, Math.max(0, (span?.length ?? len) - 1));
+          return { ...p, flows: setPeriodRange(p.flows, d, end, last) };
+        }
+        return { ...p, flows: markPeriodStarted(p.flows, d, len) };
+      }),
       switchProfile: (id) => update((d) => ({ ...d, activeId: id })),
       addProfile: (np) => update((d) => { const pr = makeProfile(np); return { ...d, profiles: [...d.profiles, pr], activeId: pr.id }; }),
       removeProfile: (id) => update((d) => {
@@ -170,6 +245,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       acceptDisclaimer: () => update((d) => ({ ...d, disclaimerAccepted: true })),
       wipe: () => {
         clearTipPreference();
+        clearReminderPrefs();
+        clearAppLock();
         cancelAllMoodAlerts();
         RESET_KEYS.forEach((k) => { if (k !== KEY) AsyncStorage.removeItem(k).catch(() => {}); });
         update(() => freshData() as Data);

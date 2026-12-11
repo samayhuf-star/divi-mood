@@ -2,16 +2,20 @@
   "expo": {
     "name": "Divi Mood",
     "slug": "wifey-mood",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.samay.wifeymood",
+      "buildNumber": "12",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": ["remote-notification"]
+        "NSFaceIDUsageDescription": "Divi Mood uses Face ID to unlock the app when you turn on app lock.",
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       },
       "entitlements": {
         "aps-environment": "production"
@@ -44,10 +48,13 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.samay.wifeymood",
+      "versionCode": 12,
       "permissions": [
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "web": {
@@ -69,7 +76,12 @@
           "microphonePermission": false
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
       "expo-sharing",
       "expo-asset",
       [
@@ -92,6 +104,13 @@
               }
             }
           ]
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Divi Mood uses Face ID to unlock the app when you turn on app lock."
         }
       ]
     ],

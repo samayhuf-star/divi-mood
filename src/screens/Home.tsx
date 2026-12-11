@@ -5,7 +5,7 @@ import { HeaderActions } from '../components/HeaderActions';
 import { Flower } from '../components/Icons';
 import { SpringPress } from '../motion';
 import { C, ESTIMATE, cardShadow, serif } from '../theme';
-import { MOODS, PHASE_BLURB, PHASE_LABEL, cycleInfoFor, expectedMood, phaseSpan, todayStr, type MoodLevel } from '../engine/cycle';
+import { MOODS, PHASE_BLURB, PHASE_LABEL, PHASE_TIPS, cycleInfoFor, expectedMood, todayStr, type MoodLevel } from '../engine/cycle';
 import { useStore } from '../store';
 import { useMoodSounds } from '../sound';
 import { greeting, weekdayLetters } from '../format';
@@ -37,7 +37,6 @@ export default function Home({
   const peng = Math.min(width * 0.56, height < 700 ? 168 : height * 0.28, 250);
   const late = lateStatus(today, periodStarts, settings);
   const week = weekdayLetters();
-  const span = info ? phaseSpan(info, settings.periodLength) : null;
 
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -91,12 +90,13 @@ export default function Home({
               <Text style={s.link}>View calendar  ›</Text>
             </Pressable>
           </View>
-          <View style={s.phaseRow}>
+          <View style={s.phaseRow} accessibilityLabel={info ? `Day ${info.cycleDay}, ${PHASE_LABEL[info.phase]}` : 'Cycle phase'}>
             <Flower />
             <View style={{ flex: 1 }}>
               <Text style={s.phaseK}>{info ? PHASE_LABEL[info.phase].toUpperCase() : 'CYCLE'}</Text>
-              <Text style={s.phaseD}>{span ? `Days ${span.startDay} – ${span.endDay}` : 'Waiting for a period'}</Text>
-              <Text style={s.phaseS}>{info ? PHASE_BLURB[info.phase] : 'Log a start date and Divi will sketch the month.'}</Text>
+              <Text style={s.phaseD}>{info ? `Day ${info.cycleDay} · ${PHASE_LABEL[info.phase]}` : 'Waiting for a period'}</Text>
+              <Text style={s.phaseS}>{info ? PHASE_TIPS[info.phase] : 'Log a start date and Divi will sketch the month.'}</Text>
+              {info && <Text style={s.phaseBlurb}>{PHASE_BLURB[info.phase]}</Text>}
             </View>
           </View>
           <View style={s.week}>
@@ -145,7 +145,8 @@ const s = StyleSheet.create({
   phaseRow: { flexDirection: 'row', gap: 12, marginTop: 14, alignItems: 'center' },
   phaseK: { color: '#D48AA0', fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   phaseD: { ...serif, fontSize: 20, color: C.ink, marginTop: 2 },
-  phaseS: { color: C.sub, marginTop: 2 },
+  phaseS: { color: C.sub, marginTop: 2, lineHeight: 18 },
+  phaseBlurb: { color: C.sub, marginTop: 4, fontSize: 12 },
   week: { flexDirection: 'row', marginTop: 14 },
   weekCol: { flex: 1, alignItems: 'center', gap: 6 },
   dow: { color: C.sub, fontSize: 11, fontWeight: '700' },

@@ -15,6 +15,7 @@ import { C, cardShadow, serif } from './src/theme';
 import PersonForm from './src/components/PersonForm';
 import MoodPicker from './src/components/MoodPicker';
 import TipsSheet from './src/components/TipsSheet';
+import LockScreen from './src/components/LockScreen';
 import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src/components/Icons';
 import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
 import { todayStr } from './src/engine/cycle';
@@ -22,6 +23,7 @@ import { appRoute } from './src/engine/gate';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
+import { getLockSettings, subscribeLock } from './src/appLock';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -45,6 +47,8 @@ function Root() {
   const [paywall, setPaywall] = useState(false);
   const [moodOpen, setMoodOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
+  const [lockEnabled, setLockEnabled] = useState(getLockSettings().enabled);
+  const [unlocked, setUnlocked] = useState(!getLockSettings().enabled);
 
   useEffect(() => {
     initPurchases();
@@ -55,6 +59,13 @@ function Root() {
     }
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
+
+  useEffect(() => subscribeLock((s) => {
+    setLockEnabled(s.enabled);
+    if (!s.enabled) setUnlocked(true);
+    else setUnlocked(false);
+  }), []);
+
   useEffect(() => {
     if (onboarded) setPurchaseAttributes({ people: profiles.length, mode: profiles[0]?.mode ?? 'self', alerts: alertsOn });
   }, [onboarded, profiles.length, alertsOn]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -71,9 +82,12 @@ function Root() {
       );
     };
     run();
-    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') run(); });
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') run();
+      if (state === 'background' && lockEnabled) setUnlocked(false);
+    });
     return () => sub.remove();
-  }, [ready, onboarded, profiles, alertsOn, tipsOn]);
+  }, [ready, onboarded, profiles, alertsOn, tipsOn, lockEnabled]);
 
   useEffect(() => {
     if (!ready || !onboarded) return;
@@ -120,6 +134,10 @@ function Root() {
   }
   if (route === 'setup') {
     return <Onboarding phase="setup" onDone={() => {}} />;
+  }
+
+  if (lockEnabled && !unlocked) {
+    return <LockScreen onUnlock={() => setUnlocked(true)} />;
   }
 
   let body: React.ReactNode;

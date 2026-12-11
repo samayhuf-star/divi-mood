@@ -1,4 +1,4 @@
-import { freshData, migrate, RESET_KEYS, DATA_KEY, TIPS_KEY } from './persist';
+import { freshData, migrate, RESET_KEYS, DATA_KEY, TIPS_KEY, REMINDERS_KEY, LOCK_KEY, ALERTS_KEY } from './persist';
 
 describe('local data compatibility', () => {
   it('keeps a 1.0.0 single-person save: moods, cycle logs, and settings', () => {
@@ -23,6 +23,7 @@ describe('local data compatibility', () => {
     expect(p.settings.cycleLength).toBe(30);
     expect(p.settings.periodLength).toBe(4);
     expect(p.notes).toEqual({});
+    expect(p.symptoms).toEqual({});
     expect(saved.activeId).toBe(p.id);
   });
 
@@ -53,7 +54,7 @@ describe('local data compatibility', () => {
 
 describe('reset', () => {
   it('clears the data and tips keys and returns a fresh onboarding state', () => {
-    expect(RESET_KEYS).toEqual([DATA_KEY, TIPS_KEY]);
+    expect(RESET_KEYS).toEqual([DATA_KEY, TIPS_KEY, REMINDERS_KEY, LOCK_KEY, ALERTS_KEY]);
     expect(freshData()).toEqual({ onboarded: false, disclaimerAccepted: false, onboardingVersion: 0, profiles: [], activeId: '' });
   });
 });
