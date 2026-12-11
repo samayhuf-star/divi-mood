@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { C, ESTIMATE, cardShadow, serif } from '../theme';
 import { useStore, startsFromFlows } from '../store';
 import { useSoundSetting } from '../sound';
@@ -7,6 +7,18 @@ import { useAlertSetting, useTipSetting } from '../notifications';
 import { openCustomerCenter } from '../purchases';
 import { shareApp } from '../share';
 import DoctorSummary from '../components/DoctorSummary';
+import NotificationsSettings from './NotificationsSettings';
+import { exportDayLogsCsv } from '../exportData';
+import {
+  canUseBiometrics,
+  disableLock,
+  enablePin,
+  getLockSettings,
+  setBiometrics,
+  subscribeLock,
+  type LockSettings,
+} from '../appLock';
+import { todayStr } from '../engine/cycle';
 
 function Step({ label, v, min, max, onChange }: { label: string; v: number; min: number; max: number; onChange: (n: number) => void }) {
   return (
@@ -29,12 +41,32 @@ export default function Settings({
   onRestore: () => void;
   onRestart: () => void;
 }) {
-  const { settings, setSettings, wipe, profiles, activeId, removeProfile, name, flows } = useStore();
+  const {
+    settings, setSettings, wipe, profiles, activeId, removeProfile, name, flows, moods, notes, symptoms,
+    periodStarts, setLastPeriodDate,
+  } = useStore();
   const [confirm, setConfirm] = useState(false);
   const [docOpen, setDocOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [soundOn, setSoundOn] = useSoundSetting();
   const [alertsOn, setAlertsOn] = useAlertSetting();
   const [tipsOn, setTipsOn] = useTipSetting();
+  const [lock, setLock] = useState<LockSettings>(getLockSettings());
+  const [pinDraft, setPinDraft] = useState('');
+  const [lastDraft, setLastDraft] = useState(periodStarts[periodStarts.length - 1] ?? todayStr());
+  const [bioAvailable, setBioAvailable] = useState(false);
+
+  useEffect(() => subscribeLock(setLock), []);
+  useEffect(() => {
+    canUseBiometrics().then(setBioAvailable).catch(() => setBioAvailable(false));
+  }, []);
+  useEffect(() => {
+    setLastDraft(periodStarts[periodStarts.length - 1] ?? todayStr());
+  }, [periodStarts]);
+
+  if (notifOpen) {
+    return <NotificationsSettings onBack={() => setNotifOpen(false)} />;
+  }
 
   const reset = () => {
     const run = () => { wipe(); setConfirm(false); };
@@ -49,8 +81,37 @@ export default function Settings({
     );
   };
 
+  const saveLastPeriod = () => {
+    const d = lastDraft.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      Alert.alert('Check the date', 'Use YYYY-MM-DD for the last period start.');
+      return;
+    }
+    setLastPeriodDate(d);
+    Alert.alert('Updated', 'Last period date saved. Predictions refresh from your logged periods.');
+  };
+
+  const setupPin = async () => {
+    const ok = await enablePin(pinDraft);
+    if (!ok) {
+      Alert.alert('PIN needed', 'Choose a 4–8 digit PIN.');
+      return;
+    }
+    setPinDraft('');
+    Alert.alert('App lock on', 'Divi will ask for your PIN when you open the app.');
+  };
+
+  const exportCsv = async () => {
+    if (!premium) {
+      onUnlock();
+      return;
+    }
+    const ok = await exportDayLogsCsv({ flows, moods, notes, symptoms });
+    if (!ok) Alert.alert('Export', 'Could not share the CSV right now.');
+  };
+
   return (
-    <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <Text style={s.h}>Settings</Text>
 
       <View style={[s.card, cardShadow]}>
@@ -77,6 +138,20 @@ export default function Settings({
         <Step label="Typical cycle length" v={settings.cycleLength} min={21} max={45} onChange={(n) => setSettings({ cycleLength: n })} />
         <Step label="Typical period length" v={settings.periodLength} min={2} max={10} onChange={(n) => setSettings({ periodLength: n })} />
         <Text style={s.small}>Once you log real periods, Divi uses your own average. {ESTIMATE}</Text>
+        <Text style={[s.lbl, { marginTop: 10 }]}>Last period start</Text>
+        <TextInput
+          value={lastDraft}
+          onChangeText={setLastDraft}
+          autoCapitalize="none"
+          placeholder="YYYY-MM-DD"
+          placeholderTextColor={C.sub}
+          style={s.input}
+          accessibilityLabel="Last period start date"
+        />
+        <Pressable onPress={saveLastPeriod} accessibilityLabel="Save last period date" style={s.outline}>
+          <Text style={s.outlineTxt}>Save last period date</Text>
+        </Pressable>
+        <Text style={s.small}>Edits the most recent period without wiping moods or notes.</Text>
         <Pressable onPress={onRestart} accessibilityLabel="Start over with a new date" style={s.outline}>
           <Text style={s.outlineTxt}>Start over with a new date</Text>
         </Pressable>
@@ -93,11 +168,68 @@ export default function Settings({
       <DoctorSummary visible={docOpen} name={name} starts={startsFromFlows(flows)} flows={flows} settings={settings} onClose={() => setDocOpen(false)} />
 
       <View style={[s.card, cardShadow]}>
-        <Text style={s.title}>Reminders</Text>
+        <Text style={s.title}>Notifications</Text>
+        <Pressable onPress={() => setNotifOpen(true)} accessibilityLabel="Open notification settings" style={s.outline}>
+          <Text style={s.outlineTxt}>Notification settings</Text>
+        </Pressable>
         <Toggle label="Wellness tips, every 2–3 days" on={tipsOn} onPress={() => setTipsOn(!tipsOn)} />
         <Toggle label="Daily mood note at 2 pm" on={alertsOn} onPress={() => setAlertsOn(!alertsOn)} />
         <Toggle label="Penguin sounds" on={soundOn} onPress={() => setSoundOn(!soundOn)} />
-        <Text style={s.small}>Tips and mood notes are scheduled on this phone. {ESTIMATE} Turn either off any time.</Text>
+        <Text style={s.small}>Tips, mood notes, period and fertile reminders are scheduled on this phone. {ESTIMATE}</Text>
+      </View>
+
+      <View style={[s.card, cardShadow]}>
+        <Text style={s.title}>App lock</Text>
+        {!lock.enabled ? (
+          <>
+            <Text style={s.small}>Optional PIN so Divi stays private on a shared phone.</Text>
+            <TextInput
+              value={pinDraft}
+              onChangeText={(t) => setPinDraft(t.replace(/\D/g, '').slice(0, 8))}
+              keyboardType="number-pad"
+              secureTextEntry
+              placeholder="4–8 digit PIN"
+              placeholderTextColor={C.sub}
+              style={s.input}
+              accessibilityLabel="New app lock PIN"
+            />
+            <Pressable onPress={setupPin} style={s.outline} accessibilityLabel="Turn on app lock">
+              <Text style={s.outlineTxt}>Turn on PIN lock</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Toggle
+              label="Face ID / Touch ID"
+              on={lock.biometrics}
+              onPress={async () => {
+                if (!bioAvailable && !lock.biometrics) {
+                  Alert.alert('Biometrics unavailable', 'This device has no Face ID or fingerprint enrolled.');
+                  return;
+                }
+                await setBiometrics(!lock.biometrics);
+              }}
+            />
+            <Pressable
+              onPress={async () => {
+                await disableLock();
+                setPinDraft('');
+              }}
+              style={s.outline}
+              accessibilityLabel="Turn off app lock"
+            >
+              <Text style={s.outlineTxt}>Turn off app lock</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+
+      <View style={[s.card, cardShadow]}>
+        <Text style={s.title}>Data</Text>
+        <Pressable onPress={exportCsv} accessibilityLabel="Export CSV" style={s.outline}>
+          <Text style={s.outlineTxt}>{premium ? 'Export CSV' : 'Export CSV (Divi Plus)'}</Text>
+        </Pressable>
+        <Text style={s.small}>Share a CSV of moods, flow, symptoms, and notes. Stays local until you share it.</Text>
       </View>
 
       <View style={[s.card, cardShadow]}>
@@ -123,7 +255,7 @@ export default function Settings({
             <Pressable onPress={() => setConfirm(false)}><Text style={s.link}>Cancel</Text></Pressable>
           </View>
         ) : (
-          <Pressable onPress={reset} style={s.linkHit} accessibilityLabel="Reset app"><Text style={s.danger}>Reset</Text></Pressable>
+          <Pressable onPress={reset} style={s.linkHit} accessibilityLabel="Reset app"><Text style={s.danger}>Delete all data</Text></Pressable>
         )}
       </View>
 
@@ -141,7 +273,7 @@ function Toggle({ label, on, onPress }: { label: string; on: boolean; onPress: (
   return (
     <View style={s.row}>
       <Text style={[s.lbl, { flex: 1, paddingRight: 8 }]}>{label}</Text>
-      <Pressable onPress={onPress} accessibilityLabel={label} style={[s.pill, on && { backgroundColor: C.solid }]}>
+      <Pressable onPress={onPress} accessibilityLabel={label} accessibilityRole="switch" accessibilityState={{ checked: on }} style={[s.pill, on && { backgroundColor: C.solid }]}>
         <Text style={{ fontWeight: '800', color: on ? '#fff' : C.ink }}>{on ? 'On' : 'Off'}</Text>
       </Pressable>
     </View>
@@ -169,4 +301,5 @@ const s = StyleSheet.create({
   outline: { marginTop: 10, borderRadius: 14, borderWidth: 1.5, borderColor: C.pinkSoft, paddingVertical: 10, alignItems: 'center' },
   outlineTxt: { color: C.pink, fontWeight: '800', fontSize: 15 },
   pill: { minWidth: 64, borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: C.pinkSoft, alignItems: 'center' },
+  input: { marginTop: 8, backgroundColor: '#F7F8FC', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, color: C.ink, fontSize: 15 },
 });

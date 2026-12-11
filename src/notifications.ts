@@ -5,7 +5,15 @@ import * as Notifications from 'expo-notifications';
 import { planDailyAlerts, planHeadsUps, planLateAlerts, type AlertPerson } from './engine/alerts';
 import { parse, todayStr } from './engine/cycle';
 import { planWellnessTips } from './engine/wellnessTips';
-import { ALERTS_KEY, TIPS_KEY } from './engine/persist';
+import { ALERTS_KEY, REMINDERS_KEY, TIPS_KEY } from './engine/persist';
+import {
+  DEFAULT_REMINDER_PREFS,
+  mergeReminderPrefs,
+  planDailyLogReminders,
+  planPeriodReminders,
+  planPillReminders,
+  type ReminderPrefs,
+} from './engine/reminders';
 
 const KEY = ALERTS_KEY;
 let enabled = true;
@@ -26,6 +34,22 @@ AsyncStorage.getItem(TIPS_KEY).then((v) => {
   } catch { /* keep the default */ }
 }).catch(() => {});
 
+let reminderPrefs: ReminderPrefs = { ...DEFAULT_REMINDER_PREFS };
+const reminderListeners = new Set<(p: ReminderPrefs) => void>();
+AsyncStorage.getItem(REMINDERS_KEY).then((v) => {
+  if (!v) return;
+  try {
+    reminderPrefs = mergeReminderPrefs(JSON.parse(v));
+    // Keep tips/moodAlerts flags aligned with legacy toggles when present
+    reminderPrefs = {
+      ...reminderPrefs,
+      moodAlerts: enabled,
+      tips: tipState.on,
+    };
+    reminderListeners.forEach((l) => l(reminderPrefs));
+  } catch { /* keep default */ }
+}).catch(() => {});
+
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
@@ -40,6 +64,9 @@ export function useAlertSetting(): [boolean, (v: boolean) => void] {
     enabled = v;
     AsyncStorage.setItem(KEY, v ? '1' : '0').catch(() => {});
     listeners.forEach((l) => l(v));
+    reminderPrefs = { ...reminderPrefs, moodAlerts: v };
+    AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(reminderPrefs)).catch(() => {});
+    reminderListeners.forEach((l) => l(reminderPrefs));
   }, []);
   return [on, set];
 }
@@ -56,8 +83,40 @@ export function useTipSetting(): [boolean, (v: boolean) => void] {
     tipState = { on: v, anchor: tipState.anchor || (v ? todayStr() : '') };
     AsyncStorage.setItem(TIPS_KEY, JSON.stringify(tipState)).catch(() => {});
     tipListeners.forEach((l) => l(tipState));
+    reminderPrefs = { ...reminderPrefs, tips: v };
+    AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(reminderPrefs)).catch(() => {});
+    reminderListeners.forEach((l) => l(reminderPrefs));
   }, []);
   return [on, set];
+}
+
+export function useReminderPrefs(): [ReminderPrefs, (patch: Partial<ReminderPrefs>) => void] {
+  const [prefs, setPrefs] = useState(reminderPrefs);
+  useEffect(() => {
+    const l = (p: ReminderPrefs) => setPrefs(p);
+    reminderListeners.add(l);
+    return () => { reminderListeners.delete(l); };
+  }, []);
+  const set = useCallback((patch: Partial<ReminderPrefs>) => {
+    reminderPrefs = mergeReminderPrefs({ ...reminderPrefs, ...patch });
+    AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(reminderPrefs)).catch(() => {});
+    reminderListeners.forEach((l) => l(reminderPrefs));
+    if (typeof patch.moodAlerts === 'boolean') {
+      enabled = patch.moodAlerts;
+      AsyncStorage.setItem(KEY, enabled ? '1' : '0').catch(() => {});
+      listeners.forEach((l) => l(enabled));
+    }
+    if (typeof patch.tips === 'boolean') {
+      tipState = { on: patch.tips, anchor: tipState.anchor || (patch.tips ? todayStr() : '') };
+      AsyncStorage.setItem(TIPS_KEY, JSON.stringify(tipState)).catch(() => {});
+      tipListeners.forEach((l) => l(tipState));
+    }
+  }, []);
+  return [prefs, set];
+}
+
+export function getReminderPrefs(): ReminderPrefs {
+  return reminderPrefs;
 }
 
 export function getTipState(): TipState {
@@ -69,6 +128,12 @@ export function clearTipPreference(): void {
   tipState = { on: true, anchor: '' };
   AsyncStorage.removeItem(TIPS_KEY).catch(() => {});
   tipListeners.forEach((l) => l(tipState));
+}
+
+export function clearReminderPrefs(): void {
+  reminderPrefs = { ...DEFAULT_REMINDER_PREFS };
+  AsyncStorage.removeItem(REMINDERS_KEY).catch(() => {});
+  reminderListeners.forEach((l) => l(reminderPrefs));
 }
 
 async function allowed(ask: boolean): Promise<boolean> {
@@ -90,6 +155,16 @@ export async function notificationPermission(): Promise<'granted' | 'denied' | '
   }
 }
 
+/** Ask once with a clear reason. Returns whether permission is granted. */
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    return allowed(true);
+  } catch {
+    return false;
+  }
+}
+
 /** Cancels every pending local notification (mood alerts and wellness tips). */
 export async function cancelMoodAlerts(): Promise<void> {
   if (Platform.OS === 'web') return;
@@ -103,50 +178,97 @@ export async function cancelAllMoodAlerts(): Promise<void> {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'p';
 
 /** iOS keeps about 64 pending local notifications. Tips reserve the last slots. */
-const TIP_SLOTS = 10;
-const MOOD_SLOTS = 52;
+const TIP_SLOTS = 8;
+const CYCLE_SLOTS = 24;
+const MOOD_SLOTS = 28;
 
 let chain: Promise<unknown> = Promise.resolve();
 
 /**
  * Replaces pending local notifications.
- * Mood alerts stay on their existing hours. Wellness tips are a separate 2–3 day queue,
- * recomputed from the saved anchor and topped up whenever this runs (including foreground).
+ * Mood alerts stay on their existing hours. Cycle reminders and daily/pill nudges
+ * are recomputed whenever data or prefs change.
  */
 export function syncScheduledNotifications(people: AlertPerson[], alertsOn: boolean, tipsOn: boolean, ask = false): Promise<void> {
-  const run = chain.then(() => syncBody(people, alertsOn, tipsOn, ask));
+  const prefs = {
+    ...reminderPrefs,
+    moodAlerts: alertsOn,
+    tips: tipsOn,
+  };
+  const run = chain.then(() => syncBody(people, prefs, ask));
   chain = run.catch(() => {});
   return run;
 }
 
-async function syncBody(people: AlertPerson[], alertsOn: boolean, tipsOn: boolean, ask: boolean): Promise<void> {
+async function syncBody(people: AlertPerson[], prefs: ReminderPrefs, ask: boolean): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
-    if (!alertsOn && !tipsOn) return;
+    const anyOn = prefs.moodAlerts || prefs.tips || prefs.periodExpected || prefs.periodStartDay
+      || prefs.fertileWindow || prefs.lateCheckIn || prefs.dailyLog || prefs.pill;
+    if (!anyOn) return;
     const ok = await allowed(ask);
     if (!ok) return;
-    if (alertsOn) await scheduleMood(people, tipsOn ? MOOD_SLOTS : 62);
-    if (tipsOn) await scheduleTips();
+    let used = 0;
+    used += await scheduleCycle(people, prefs, CYCLE_SLOTS);
+    if (prefs.moodAlerts) used += await scheduleMood(people, Math.max(8, MOOD_SLOTS - Math.max(0, used - 20)));
+    if (prefs.tips) await scheduleTips();
   } catch { /* notifications are best-effort; never crash the app */ }
 }
 
-async function scheduleMood(people: AlertPerson[], cap: number): Promise<void> {
+async function scheduleOne(id: string, title: string, body: string, date: Date, kind: string): Promise<boolean> {
+  if (date.getTime() <= Date.now()) return false;
+  await Notifications.scheduleNotificationAsync({
+    identifier: id,
+    content: { title, body, sound: true, data: { kind } },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date },
+  });
+  return true;
+}
+
+async function scheduleCycle(people: AlertPerson[], prefs: ReminderPrefs, cap: number): Promise<number> {
+  const planned = [
+    ...planPeriodReminders(people, prefs),
+    ...planDailyLogReminders(prefs, todayStr(), 10),
+    ...planPillReminders(prefs, todayStr(), 10),
+  ].slice(0, cap);
+  let n = 0;
+  for (const a of planned) {
+    const d = parse(a.date);
+    d.setHours(a.hour, a.minute, 0, 0);
+    const ok = await scheduleOne(
+      `divi-cycle-${a.kind}-${a.date}-${a.hour}${a.minute}-${slug(a.name)}`,
+      a.title,
+      a.body,
+      d,
+      a.kind,
+    );
+    if (ok) n++;
+  }
+  return n;
+}
+
+async function scheduleMood(people: AlertPerson[], cap: number): Promise<number> {
+  // Prefer cycle late alerts from reminder prefs; keep mood daily/heads-up from legacy planners
   const all = [
-    ...planLateAlerts(people).map((a) => ({ a, hour: 10, kind: 'l' })),
+    ...(prefsLateDisabled(people) ? [] : planLateAlerts(people).map((a) => ({ a, hour: 10, kind: 'l' }))),
     ...planDailyAlerts(people).map((a) => ({ a, hour: 14, kind: 'd' })),
-    ...planHeadsUps(people).slice(0, 16).map((a) => ({ a, hour: 19, kind: 'h' })),
+    ...planHeadsUps(people).slice(0, 12).map((a) => ({ a, hour: 19, kind: 'h' })),
   ].sort((x, y) => (x.a.date + String(x.hour).padStart(2, '0')).localeCompare(y.a.date + String(y.hour).padStart(2, '0'))).slice(0, cap);
+  let n = 0;
   for (const { a, hour, kind } of all) {
     const d = parse(a.date);
     d.setHours(hour, 0, 0, 0);
-    if (d.getTime() <= Date.now()) continue;
-    await Notifications.scheduleNotificationAsync({
-      identifier: `divi-mood-${kind}-${a.date}-${hour}-${slug(a.name)}`,
-      content: { title: a.title, body: a.body, sound: true, data: { kind: 'mood' } },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d },
-    });
+    const ok = await scheduleOne(`divi-mood-${kind}-${a.date}-${hour}-${slug(a.name)}`, a.title, a.body, d, 'mood');
+    if (ok) n++;
   }
+  return n;
+}
+
+function prefsLateDisabled(_people: AlertPerson[]): boolean {
+  // Late check-ins are handled by planPeriodReminders when lateCheckIn is on;
+  // skip the legacy late planner to avoid duplicates.
+  return reminderPrefs.lateCheckIn;
 }
 
 async function scheduleTips(): Promise<void> {
@@ -158,12 +280,7 @@ async function scheduleTips(): Promise<void> {
   for (const tip of tips) {
     const d = parse(tip.date);
     d.setHours(tip.hour, tip.minute, 0, 0);
-    if (d.getTime() <= Date.now()) continue;
-    await Notifications.scheduleNotificationAsync({
-      identifier: `divi-tip-${tip.date}`,
-      content: { title: tip.title, body: tip.body, sound: true, data: { kind: 'tip' } },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d },
-    });
+    await scheduleOne(`divi-tip-${tip.date}`, tip.title, tip.body, d, 'tip');
   }
 }
 

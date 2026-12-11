@@ -2,13 +2,16 @@
 // Version 1.0.0 stored either a single-person blob or `{ profiles: [...] }` under wifeymood.v1.
 
 import { DEFAULT_SETTINGS, type CycleSettings } from './cycle';
+import type { DaySymptoms } from './symptoms';
 
 export const DATA_KEY = 'wifeymood.v1';
 export const TIPS_KEY = 'wifeymood.tips';
 export const ALERTS_KEY = 'wifeymood.alerts';
+export const REMINDERS_KEY = 'wifeymood.reminders';
+export const LOCK_KEY = 'wifeymood.lock';
 
 /** Keys cleared by Reset so the phone returns to a fresh onboarding state. */
-export const RESET_KEYS = [DATA_KEY, TIPS_KEY] as const;
+export const RESET_KEYS = [DATA_KEY, TIPS_KEY, REMINDERS_KEY, LOCK_KEY, ALERTS_KEY] as const;
 
 export interface StoredProfile {
   id: string;
@@ -18,6 +21,8 @@ export interface StoredProfile {
   flows: Record<string, string>;
   moods: Record<string, number>;
   notes: Record<string, string>;
+  /** Optional per-day symptoms / energy. Missing on older saves. */
+  symptoms: Record<string, DaySymptoms>;
   settings: CycleSettings;
 }
 
@@ -40,6 +45,20 @@ function versionOf(data: { onboardingVersion?: unknown }): number {
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+function asSymptoms(raw: unknown): Record<string, DaySymptoms> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, DaySymptoms> = {};
+  for (const [d, v] of Object.entries(raw as Record<string, any>)) {
+    if (!v || typeof v !== 'object') continue;
+    const flags = v.flags && typeof v.flags === 'object' ? { ...v.flags } : {};
+    const energy = typeof v.energy === 'number' && v.energy >= 1 && v.energy <= 5
+      ? (v.energy as DaySymptoms['energy'])
+      : undefined;
+    out[d] = { flags, ...(energy ? { energy } : {}) };
+  }
+  return out;
+}
+
 function asProfile(raw: any, fallbackMode: 'self' | 'partner'): StoredProfile {
   const mode = raw?.mode === 'partner' ? 'partner' : raw?.mode === 'self' ? 'self' : fallbackMode;
   return {
@@ -50,6 +69,7 @@ function asProfile(raw: any, fallbackMode: 'self' | 'partner'): StoredProfile {
     flows: raw?.flows && typeof raw.flows === 'object' ? { ...raw.flows } : {},
     moods: raw?.moods && typeof raw.moods === 'object' ? { ...raw.moods } : {},
     notes: raw?.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
+    symptoms: asSymptoms(raw?.symptoms),
     settings: { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) },
   };
 }

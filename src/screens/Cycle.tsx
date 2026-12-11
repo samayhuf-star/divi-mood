@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { HeaderActions } from '../components/HeaderActions';
 import Calendar from '../components/Calendar';
 import DayInfo from '../components/DayInfo';
+import PeriodActions from '../components/PeriodActions';
+import SymptomLog from '../components/SymptomLog';
+import CycleHistory from '../components/CycleHistory';
 import Insights from './Insights';
 import { C, ESTIMATE, FLOWS, cardShadow, serif } from '../theme';
 import { MOODS, addDays, cycleInfoFor, diffDays, todayStr, type MoodLevel } from '../engine/cycle';
@@ -19,11 +22,15 @@ export default function Cycle({
   onTips: () => void;
   onInvite: () => void;
 }) {
-  const { periodStarts, flows, moods, settings, setFlow, setMood, mode, name } = useStore();
+  const {
+    periodStarts, flows, moods, notes, symptoms, settings,
+    setFlow, setMood, setNote, setSymptom, setDayEnergy, mode, name,
+  } = useStore();
   const today = todayStr();
   const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(today);
   const [insights, setInsights] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(notes[today] ?? '');
   const partner = mode === 'partner';
   const info = cycleInfoFor(today, periodStarts, settings);
   const future = selected > today;
@@ -35,22 +42,27 @@ export default function Cycle({
   const lutealEnd = info ? addDays(info.cycleStart, info.cycleLength - 1) : '';
   const days = (a: string, b: string) => (a && b ? Math.max(1, diffDays(b, a) + 1) : 0);
 
+  const pickDay = (d: string) => {
+    setSelected(d);
+    setNoteDraft(notes[d] ?? '');
+  };
+
   return (
-    <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={s.top}>
         <View style={{ flex: 1 }} />
         <HeaderActions tipsOn={tipsOn} onTips={onTips} onInvite={onInvite} />
       </View>
       <Text style={s.kicker}>🐧</Text>
       <Text style={s.h}>Cycle</Text>
-      <Text style={s.sub}>Track your mood, energy and flow</Text>
+      <Text style={s.sub}>Track mood, flow, symptoms, and fertile days</Text>
 
       <View style={{ marginTop: 8 }}>
         <Calendar
           month={month}
           onMonth={setMonth}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={pickDay}
           starts={periodStarts}
           flows={flows}
           moods={moods}
@@ -62,6 +74,9 @@ export default function Cycle({
       <View style={[s.card, cardShadow]}>
         <Text style={s.cardTitle}>{selected === today ? 'Today' : niceDate(selected)} · {name}</Text>
         <DayInfo date={selected} starts={periodStarts} settings={settings} partner={partner} />
+
+        <PeriodActions date={selected} flows={flows} partner={partner} />
+
         <Text style={s.label}>Mood</Text>
         <View style={s.chips}>
           {MOODS.map((m) => {
@@ -79,9 +94,10 @@ export default function Cycle({
             );
           })}
         </View>
-        <Text style={s.label}>{partner ? 'Their period' : 'Flow'}</Text>
+
+        <Text style={s.label}>{partner ? 'Their flow' : 'Flow intensity'}</Text>
         {partner ? (
-          <Pressable disabled={future} onPress={() => setFlow(selected, flows[selected] ? null : 'medium')} style={[s.flow, flows[selected] && { backgroundColor: '#F8D0DC' }]}>
+          <Pressable disabled={future} onPress={() => setFlow(selected, flows[selected] ? null : 'medium')} style={[s.flow, flows[selected] && { backgroundColor: '#F8D0DC' }]} accessibilityLabel="Toggle period day">
             <Text style={s.chipTxt}>{flows[selected] ? 'Period logged · tap to undo' : 'Log a period day'}</Text>
           </Pressable>
         ) : (
@@ -89,14 +105,45 @@ export default function Cycle({
             {FLOWS.map((f) => {
               const on = flows[selected] === f.id;
               return (
-                <Pressable key={f.id} disabled={future} onPress={() => setFlow(selected, on ? null : f.id)} style={[s.chip, on && { backgroundColor: '#FDE8EE', borderColor: '#F2A8BC' }, future && { opacity: 0.4 }]}>
+                <Pressable key={f.id} disabled={future} accessibilityLabel={`Flow ${f.name}`} onPress={() => setFlow(selected, on ? null : f.id)} style={[s.chip, on && { backgroundColor: '#FDE8EE', borderColor: '#F2A8BC' }, future && { opacity: 0.4 }]}>
                   <Text style={s.chipTxt}>{f.name}</Text>
                 </Pressable>
               );
             })}
           </View>
         )}
+
+        {!partner && (
+          <SymptomLog
+            log={symptoms[selected]}
+            disabled={future}
+            onToggle={(id) => setSymptom(selected, id)}
+            onEnergy={(e) => setDayEnergy(selected, e)}
+          />
+        )}
+
+        <Text style={s.label}>Notes</Text>
+        <TextInput
+          value={noteDraft}
+          onChangeText={setNoteDraft}
+          editable={!future}
+          placeholder="A few words about the day"
+          placeholderTextColor={C.sub}
+          multiline
+          style={[s.input, future && { opacity: 0.4 }]}
+          accessibilityLabel="Day notes"
+        />
+        <Pressable
+          disabled={future}
+          style={s.save}
+          onPress={() => setNote(selected, noteDraft)}
+          accessibilityLabel="Save day note"
+        >
+          <Text style={s.saveTxt}>Save note</Text>
+        </Pressable>
       </View>
+
+      <CycleHistory starts={periodStarts} flows={flows} settings={settings} />
 
       <View style={s.overTop}>
         <Text style={s.cardTitle}>Cycle overview</Text>
@@ -141,6 +188,9 @@ const s = StyleSheet.create({
   chip: { borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#fff' },
   chipTxt: { color: C.ink, fontWeight: '700', fontSize: 12 },
   flow: { borderRadius: 14, paddingVertical: 10, alignItems: 'center', backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
+  input: { minHeight: 64, borderRadius: 14, backgroundColor: '#F7F8FC', padding: 10, color: C.ink, fontSize: 14, textAlignVertical: 'top' },
+  save: { marginTop: 8, backgroundColor: C.cta, borderRadius: 16, paddingVertical: 10, alignItems: 'center' },
+  saveTxt: { color: C.ctaText, fontWeight: '800' },
   overTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 8 },
   link: { color: C.pink, fontWeight: '700' },
   overview: { flexDirection: 'row', backgroundColor: '#fff', borderRadius: 22, paddingVertical: 14, paddingHorizontal: 6 },
