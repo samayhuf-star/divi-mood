@@ -54,7 +54,8 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT"
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -115,13 +116,39 @@
       ]
     ],
     "extra": {
-      "eas": {
-        "projectId": "f984a355-a377-4d44-a4de-907bfd9513e3"
-      },
       "privacyPolicyUrl": "https://klenzer.online/divi-mood/privacy",
-      "oneSignalAppId": "02cceabb-43b6-4e90-84d1-14afc6f2d716"
+      "oneSignalAppId": "02cceabb-43b6-4e90-84d1-14afc6f2d716",
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.samay.wifeymood.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.samay.wifeymood.onesignal"
+                    ]
+                  }
+                },
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.samay.wifeymood.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.samay.wifeymood"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "cb87ef3c-2610-41a7-b63c-6787f73cf194"
+      }
     },
-    "owner": "krosz",
+    "owner": "krosz-ios",
     "description": "Divi Mood is a mood and cycle tracker with Divi the penguin. Log how you feel each day and see your patterns."
   }
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -23,7 +23,7 @@ import { appRoute } from './src/engine/gate';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
-import { getLockSettings, subscribeLock } from './src/appLock';
+import { getLockSettings, isLockLoaded, subscribeLock } from './src/appLock';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -60,10 +60,16 @@ function Root() {
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
 
+  const prevLockEnabled = useRef(getLockSettings().enabled);
   useEffect(() => subscribeLock((s) => {
+    const wasEnabled = prevLockEnabled.current;
+    prevLockEnabled.current = s.enabled;
     setLockEnabled(s.enabled);
-    if (!s.enabled) setUnlocked(true);
-    else setUnlocked(false);
+    if (!s.enabled) { setUnlocked(true); return; }
+    // Re-lock only when the stored settings load at startup with the lock on.
+    // Turning the PIN on, changing it or toggling Face ID happens after the
+    // user has unlocked, so keep the app unlocked in those cases.
+    if (!wasEnabled && !isLockLoaded()) setUnlocked(false);
   }), []);
 
   useEffect(() => {

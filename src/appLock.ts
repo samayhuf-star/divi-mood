@@ -27,7 +27,13 @@ AsyncStorage.getItem(LOCK_KEY).then((v) => {
     };
     listeners.forEach((l) => l(cached));
   } catch { /* keep default */ }
-}).catch(() => {});
+}).catch(() => {}).finally(() => { loaded = true; });
+
+let loaded = false;
+/** True once the stored lock settings have been read at startup. */
+export function isLockLoaded(): boolean {
+  return loaded;
+}
 
 function publish(next: LockSettings) {
   cached = next;
