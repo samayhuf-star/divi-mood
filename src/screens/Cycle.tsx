@@ -11,6 +11,8 @@ import { C, ESTIMATE, FLOWS, cardShadow, serif } from '../theme';
 import { MOODS, addDays, cycleInfoFor, diffDays, todayStr, type MoodLevel } from '../engine/cycle';
 import { useStore } from '../store';
 import { niceDate } from '../format';
+import { rewardedOfferAvailable, showRewardedAd } from '../ads/rewarded';
+import { grantRewardUnlock, useRewardUnlock } from '../ads/rewardUnlock';
 import { MOOD_STYLE } from '../moodStyle';
 
 export default function Cycle({
@@ -22,6 +24,19 @@ export default function Cycle({
   onTips: () => void;
   onInvite: () => void;
 }) {
+  const rewardUnlocked = useRewardUnlock('cycle_history');
+  const [rewardLoading, setRewardLoading] = useState(false);
+  const [rewardMsg, setRewardMsg] = useState('');
+  const watchForHistory = async () => {
+    if (rewardLoading) return;
+    setRewardLoading(true);
+    setRewardMsg('');
+    const res = await showRewardedAd(premium);
+    if (res === 'earned') await grantRewardUnlock('cycle_history');
+    else if (res === 'dismissed') setRewardMsg('Watch the whole ad to unlock.');
+    else setRewardMsg('No ad available right now. Please try again later.');
+    setRewardLoading(false);
+  };
   const {
     periodStarts, flows, moods, notes, symptoms, settings,
     setFlow, setMood, setNote, setSymptom, setDayEnergy, mode, name,
@@ -143,8 +158,13 @@ export default function Cycle({
         </Pressable>
       </View>
 
-      {premium ? (
-        <CycleHistory starts={periodStarts} flows={flows} settings={settings} />
+      {premium || rewardUnlocked ? (
+        <>
+          <CycleHistory starts={periodStarts} flows={flows} settings={settings} />
+          {!premium && rewardUnlocked && (
+            <Text style={s.fine}>Predictions history unlocked for 24 hours after watching an ad.</Text>
+          )}
+        </>
       ) : (
         <Pressable onPress={onUnlock} style={[s.card, cardShadow]} accessibilityLabel="Unlock predictions history">
           <Text style={s.cardTitle}>Predictions history</Text>
@@ -152,6 +172,18 @@ export default function Cycle({
             Averages and past cycles unlock with Divi Plus. Logging periods stays free.
           </Text>
           <Text style={s.link}>Try Divi Plus  ›</Text>
+          {rewardedOfferAvailable(premium) && (
+            <Pressable
+              onPress={watchForHistory}
+              disabled={rewardLoading}
+              style={{ marginTop: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Watch an ad to unlock predictions history for 24 hours"
+            >
+              <Text style={s.link}>{rewardLoading ? 'Loading ad…' : '▶ Watch an ad to unlock for 24 hours'}</Text>
+              {rewardMsg ? <Text style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>{rewardMsg}</Text> : null}
+            </Pressable>
+          )}
         </Pressable>
       )}
 

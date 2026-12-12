@@ -1,11 +1,9 @@
 import { Platform } from 'react-native';
-import { canShowInterstitial } from '../engine/adGate';
 import { trackAdShownInterstitial } from '../analytics';
 import { interstitialUnitId } from './config';
 import { areAdsReady, preferNonPersonalizedAds, waitForAdsReady } from './init';
-import { isFirstAdSession } from './session';
+import { interstitialAllowed, recordFullscreenShown, setFullScreenAdShowing } from './fullscreen';
 
-let lastShownAt: number | null = null;
 let loading = false;
 let loaded: { show: () => Promise<void> } | null = null;
 
@@ -45,6 +43,7 @@ async function preload(): Promise<void> {
       ad.load();
     });
   } catch {
+    setFullScreenAdShowing(false);
     loaded = null;
   } finally {
     loading = false;
@@ -66,26 +65,21 @@ export function preloadInterstitial(entitled: boolean): void {
  */
 export async function maybeShowInterstitial(entitled: boolean): Promise<boolean> {
   if (Platform.OS === 'web') return false;
-  const now = Date.now();
-  if (!canShowInterstitial({
-    entitled,
-    isFirstSession: isFirstAdSession(),
-    lastInterstitialAt: lastShownAt,
-    now,
-  })) {
-    return false;
-  }
+  if (!interstitialAllowed(entitled)) return false;
   if (!loaded) await preload();
   if (!loaded) return false;
   try {
     const show = loaded.show;
     loaded = null;
+    setFullScreenAdShowing(true);
     await show();
-    lastShownAt = Date.now();
+    setFullScreenAdShowing(false);
+    recordFullscreenShown();
     trackAdShownInterstitial();
     void preload();
     return true;
   } catch {
+    setFullScreenAdShowing(false);
     loaded = null;
     void preload();
     return false;
@@ -94,7 +88,6 @@ export async function maybeShowInterstitial(entitled: boolean): Promise<boolean>
 
 /** Test helper — reset in-memory interstitial state. */
 export function __resetInterstitialStateForTests(): void {
-  lastShownAt = null;
   loading = false;
   loaded = null;
 }

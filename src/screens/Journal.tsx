@@ -6,14 +6,17 @@ import { MOODS, todayStr, type MoodLevel } from '../engine/cycle';
 import { useStore } from '../store';
 import { niceDate } from '../format';
 import { MOOD_STYLE } from '../moodStyle';
+import { NativeAdCard } from '../ads/NativeAdCard';
 
 export default function Journal({
-  tipsOn, onTips, onInvite, onMood,
+  tipsOn, onTips, onInvite, onMood, premium,
 }: {
   tipsOn: boolean;
   onTips: () => void;
   onInvite: () => void;
   onMood: () => void;
+  /** Active Pro entitlement — Pro users never see the native ad. */
+  premium?: boolean;
 }) {
   const { moods, notes, setNote, setMood, name } = useStore();
   const today = todayStr();
@@ -84,14 +87,17 @@ export default function Journal({
 
       <Text style={s.section}>Earlier days</Text>
       {days.filter((d) => d !== day).length === 0 && <Text style={s.empty}>Logged moods and notes will gather here.</Text>}
-      {days.filter((d) => d !== day).map((d) => {
+      {days.filter((d) => d !== day).map((d, i) => {
         const level = moods[d];
         const mood = level ? MOODS.find((m) => m.level === level) : null;
         return (
-          <Pressable key={d} onPress={() => open(d)} style={[s.row, cardShadow]}>
-            <Text style={s.when}>{d === today ? 'Today' : niceDate(d)}</Text>
-            <Text style={s.what} numberOfLines={1}>{mood ? mood.name : 'Note'}{notes[d] ? ` · ${notes[d]}` : ''}</Text>
-          </Pressable>
+          <React.Fragment key={d}>
+            <Pressable onPress={() => open(d)} style={[s.row, cardShadow]}>
+              <Text style={s.when}>{d === today ? 'Today' : niceDate(d)}</Text>
+              <Text style={s.what} numberOfLines={1}>{mood ? mood.name : 'Note'}{notes[d] ? ` · ${notes[d]}` : ''}</Text>
+            </Pressable>
+            {i === 0 && <NativeAdCard entitled={premium ?? false} historyCount={days.filter((x) => x !== day).length} />}
+          </React.Fragment>
         );
       })}
       <Text style={s.fine}>{ESTIMATE}</Text>

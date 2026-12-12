@@ -71,3 +71,7 @@ export function trackAdImpressionBanner(): void {
 export function trackAdShownInterstitial(): void {
   void log('ad_shown_interstitial');
 }
+
+export function trackAdEvent(name: string): void {
+  void log(name);
+}
