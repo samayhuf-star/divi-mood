@@ -10,6 +10,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.samay.wifeymood",
       "buildNumber": "12",
+      "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Divi Mood uses Face ID to unlock the app when you turn on app lock.",
@@ -49,6 +50,7 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.samay.wifeymood",
       "versionCode": 12,
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
@@ -112,6 +114,24 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Divi Mood uses Face ID to unlock the app when you turn on app lock."
+        }
+      ],
+      "expo-iap",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "dynamic"
+          }
+        }
+      ],
+      "@react-native-firebase/app",
+      [
+        "@react-native-firebase/analytics",
+        {
+          "ios": {
+            "withoutAdIdSupport": true
+          }
         }
       ]
     ],

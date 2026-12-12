@@ -52,9 +52,20 @@ function TimeStep({
   );
 }
 
-export default function NotificationsSettings({ onBack }: { onBack: () => void }) {
+export default function NotificationsSettings({
+  onBack, premium = true, onUnlock,
+}: {
+  onBack: () => void;
+  premium?: boolean;
+  onUnlock?: () => void;
+}) {
   const [prefs, setPrefs] = useReminderPrefs();
   const [perm, setPerm] = useState<'granted' | 'denied' | 'undetermined' | 'unknown'>('unknown');
+
+  const requirePro = (action: () => void) => {
+    if (premium) { action(); return; }
+    onUnlock?.();
+  };
 
   React.useEffect(() => {
     notificationPermission().then(setPerm).catch(() => setPerm('unknown'));
@@ -100,7 +111,9 @@ export default function NotificationsSettings({ onBack }: { onBack: () => void }
         <Text style={s.back}>‹ Settings</Text>
       </Pressable>
       <Text style={s.h}>Notifications</Text>
-      <Text style={s.sub}>Local reminders on this phone. {ESTIMATE}</Text>
+      <Text style={s.sub}>
+        Helpful reminders (period expected, fertile window, daily mood) stay on this phone — at most a few a day. OneSignal is used for delivery identity; we do not also push the same alerts remotely. {ESTIMATE}
+      </Text>
       {perm === 'denied' && (
         <View style={s.warn}>
           <Text style={s.warnTxt}>Notifications are off in system settings. You can turn them on for Divi Mood anytime.</Text>
@@ -126,12 +139,20 @@ export default function NotificationsSettings({ onBack }: { onBack: () => void }
             label="Log reminder time"
             hour={prefs.dailyLogHour}
             minute={prefs.dailyLogMinute}
-            onHour={(n) => setPrefs({ dailyLogHour: n })}
-            onMinute={(n) => setPrefs({ dailyLogMinute: n })}
+            onHour={(n) => requirePro(() => setPrefs({ dailyLogHour: n }))}
+            onMinute={(n) => requirePro(() => setPrefs({ dailyLogMinute: n }))}
           />
         )}
-        <Toggle label="Pill reminder (optional)" on={prefs.pill} onPress={() => toggle('pill', !prefs.pill)} />
-        {prefs.pill && (
+        {!premium && prefs.dailyLog && (
+          <Text style={s.hint}>Custom reminder times are Divi Plus. The default evening time stays free.</Text>
+        )}
+        <Toggle
+          label="Pill reminder (optional)"
+          hint={premium ? undefined : 'Divi Plus'}
+          on={prefs.pill}
+          onPress={() => requirePro(() => toggle('pill', !prefs.pill))}
+        />
+        {prefs.pill && premium && (
           <TimeStep
             label="Pill reminder time"
             hour={prefs.pillHour}

@@ -143,7 +143,17 @@ export default function Cycle({
         </Pressable>
       </View>
 
-      <CycleHistory starts={periodStarts} flows={flows} settings={settings} />
+      {premium ? (
+        <CycleHistory starts={periodStarts} flows={flows} settings={settings} />
+      ) : (
+        <Pressable onPress={onUnlock} style={[s.card, cardShadow]} accessibilityLabel="Unlock predictions history">
+          <Text style={s.cardTitle}>Predictions history</Text>
+          <Text style={{ color: C.sub, fontSize: 13, lineHeight: 18 }}>
+            Averages and past cycles unlock with Divi Plus. Logging periods stays free.
+          </Text>
+          <Text style={s.link}>Try Divi Plus  ›</Text>
+        </Pressable>
+      )}
 
       <View style={s.overTop}>
         <Text style={s.cardTitle}>Cycle overview</Text>

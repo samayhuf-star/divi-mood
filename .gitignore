@@ -33,6 +33,10 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Firebase — Samay supplies real downloads; never commit invented keys
+GoogleService-Info.plist
+google-services.json
+
 # typescript
 *.tsbuildinfo
 

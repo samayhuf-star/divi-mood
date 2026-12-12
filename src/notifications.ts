@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { planDailyAlerts, planHeadsUps, planLateAlerts, type AlertPerson } from './engine/alerts';
+import { planDailyAlerts, planLateAlerts, type AlertPerson } from './engine/alerts';
 import { parse, todayStr } from './engine/cycle';
+import { capNotificationsPerDay } from './engine/notificationCap';
 import { planWellnessTips } from './engine/wellnessTips';
 import { ALERTS_KEY, REMINDERS_KEY, TIPS_KEY } from './engine/persist';
 import {
@@ -203,14 +204,23 @@ export function syncScheduledNotifications(people: AlertPerson[], alertsOn: bool
 async function syncBody(people: AlertPerson[], prefs: ReminderPrefs, ask: boolean): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
+    void import('./onesignal').then((m) => {
+      m.syncOneSignalReminderTags({
+        periodExpected: prefs.periodExpected,
+        fertileWindow: prefs.fertileWindow,
+        dailyMood: prefs.moodAlerts || prefs.dailyLog,
+      });
+    }).catch(() => {});
     await Notifications.cancelAllScheduledNotificationsAsync();
     const anyOn = prefs.moodAlerts || prefs.tips || prefs.periodExpected || prefs.periodStartDay
       || prefs.fertileWindow || prefs.lateCheckIn || prefs.dailyLog || prefs.pill;
     if (!anyOn) return;
     const ok = await allowed(ask);
     if (!ok) return;
+    // Helpful set: period expected, fertile window, daily mood/log — capped to 2–3/day.
+    // Heads-ups are skipped to avoid local + push spam with OneSignal.
     const cycleCount = await scheduleCycle(people, prefs, CYCLE_SLOTS);
-    if (prefs.moodAlerts) await scheduleMood(people, Math.max(8, MOOD_SLOTS - Math.max(0, cycleCount - 20)));
+    if (prefs.moodAlerts) await scheduleMood(people, Math.max(6, MOOD_SLOTS - Math.max(0, cycleCount - 16)));
     if (prefs.tips) await scheduleTips();
   } catch { /* notifications are best-effort; never crash the app */ }
 }
@@ -226,11 +236,11 @@ async function scheduleOne(id: string, title: string, body: string, date: Date, 
 }
 
 async function scheduleCycle(people: AlertPerson[], prefs: ReminderPrefs, cap: number): Promise<number> {
-  const planned = [
+  const planned = capNotificationsPerDay([
     ...planPeriodReminders(people, prefs),
     ...planDailyLogReminders(prefs, todayStr(), 10),
     ...planPillReminders(prefs, todayStr(), 10),
-  ].slice(0, cap);
+  ]).slice(0, cap);
   let n = 0;
   for (const a of planned) {
     const d = parse(a.date);
@@ -248,17 +258,25 @@ async function scheduleCycle(people: AlertPerson[], prefs: ReminderPrefs, cap: n
 }
 
 async function scheduleMood(people: AlertPerson[], cap: number): Promise<number> {
-  // Prefer cycle late alerts from reminder prefs; keep mood daily/heads-up from legacy planners
+  // Daily mood check-in only (no evening heads-ups) — keeps helpful volume ≤ 2–3/day with cycle notes.
   const all = [
     ...(prefsLateDisabled(people) ? [] : planLateAlerts(people).map((a) => ({ a, hour: 10, kind: 'l' }))),
     ...planDailyAlerts(people).map((a) => ({ a, hour: 14, kind: 'd' })),
-    ...planHeadsUps(people).slice(0, 12).map((a) => ({ a, hour: 19, kind: 'h' })),
-  ].sort((x, y) => (x.a.date + String(x.hour).padStart(2, '0')).localeCompare(y.a.date + String(y.hour).padStart(2, '0'))).slice(0, cap);
+  ].sort((x, y) => (x.a.date + String(x.hour).padStart(2, '0')).localeCompare(y.a.date + String(y.hour).padStart(2, '0')));
+  const capped = capNotificationsPerDay(
+    all.map(({ a, hour, kind }) => ({ date: a.date, hour, kind: kind === 'd' ? 'mood' : 'late', a, rawKind: kind })),
+  ).slice(0, cap);
   let n = 0;
-  for (const { a, hour, kind } of all) {
-    const d = parse(a.date);
-    d.setHours(hour, 0, 0, 0);
-    const ok = await scheduleOne(`divi-mood-${kind}-${a.date}-${hour}-${slug(a.name)}`, a.title, a.body, d, 'mood');
+  for (const row of capped) {
+    const d = parse(row.date);
+    d.setHours(row.hour, 0, 0, 0);
+    const ok = await scheduleOne(
+      `divi-mood-${row.rawKind}-${row.date}-${row.hour}-${slug(row.a.name)}`,
+      row.a.title,
+      row.a.body,
+      d,
+      'mood',
+    );
     if (ok) n++;
   }
   return n;

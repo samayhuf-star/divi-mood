@@ -1,36 +1,64 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { PurchasesPackage } from 'react-native-purchases';
 import Penguin from '../components/Penguin';
 import { C, cardShadow, serif } from '../theme';
-import { buyPackage, loadPackages, restorePurchases, showPaywall } from '../purchases';
+import {
+  PRODUCT_ANNUAL,
+  PRODUCT_MONTHLY,
+  SUGGESTED_PRICES,
+  buyProduct,
+  loadPackages,
+  restorePurchases,
+  type StoreProduct,
+} from '../purchases';
+import {
+  trackPaywallShown,
+  trackPurchaseCompleted,
+  trackPurchaseRestored,
+  trackPurchaseStarted,
+  type PaywallPlacement,
+} from '../analytics';
 
-/** Existing trial line, plus Apple's auto-renewing subscription disclosure. */
+/** Apple-required auto-renewing subscription disclosure. */
 export const SUBSCRIPTION_DISCLOSURE = '7-day free trial on each plan. Cancel any time in the App Store. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. You can manage or cancel in your App Store account settings.';
 
 const BENEFITS = [
-  'A private mood journal on this phone',
-  'Cycle notes from the dates you log',
-  'A 7-day look at what you have written',
+  'Advanced insights and estimate meter',
+  'Full predictions history and averages',
+  'Custom reminder times and pill nudges',
+  'Accent themes for Divi',
 ];
 
-function bestValue(pkg: PurchasesPackage): boolean {
-  const id = `${pkg.identifier} ${String(pkg.packageType)}`.toLowerCase();
-  return id.includes('annual') || id.includes('year');
-}
+const FALLBACK: StoreProduct[] = [
+  {
+    id: PRODUCT_ANNUAL,
+    title: 'Divi Plus Annual',
+    description: 'Best value · 7-day free trial',
+    displayPrice: SUGGESTED_PRICES[PRODUCT_ANNUAL].display,
+    annual: true,
+  },
+  {
+    id: PRODUCT_MONTHLY,
+    title: 'Divi Plus Monthly',
+    description: '7-day free trial, then monthly',
+    displayPrice: SUGGESTED_PRICES[PRODUCT_MONTHLY].display,
+    annual: false,
+  },
+];
 
 export default function Paywall({
-  visible, onClose, onChanged, hard = false,
+  visible, onClose, onChanged, placement = 'unknown', asScreen = false,
 }: {
   visible: boolean;
   onClose: () => void;
   onChanged: () => void | Promise<void>;
-  /** Post-onboarding gate: no skip, close, or back bypass. */
-  hard?: boolean;
+  placement?: PaywallPlacement;
+  /** Full-screen route after onboarding (no Modal chrome). */
+  asScreen?: boolean;
 }) {
-  const [packages, setPackages] = useState<PurchasesPackage[]>([]);
+  const [packages, setPackages] = useState<StoreProduct[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,45 +81,47 @@ export default function Paywall({
 
   useEffect(() => {
     if (!visible || query === 0) return;
+    trackPaywallShown(placement);
     let alive = true;
     loadPackages().then((r) => {
       if (!alive) return;
-      const list = [...r.packages].sort((a, b) => Number(bestValue(b)) - Number(bestValue(a)));
-      setPackages(list);
-      setUnavailable(r.unavailable);
+      setPackages(r.packages.length ? r.packages : FALLBACK);
+      setUnavailable(r.unavailable && r.packages.length === 0);
       setLoading(false);
-    }).catch(() => { if (alive) { setUnavailable(true); setLoading(false); } });
+    }).catch(() => {
+      if (!alive) return;
+      setPackages(FALLBACK);
+      setUnavailable(true);
+      setLoading(false);
+    });
     return () => { alive = false; };
-  }, [visible, query]);
+  }, [visible, query, placement]);
 
-  useEffect(() => {
-    if (!visible || !hard) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
-    return () => sub.remove();
-  }, [visible, hard]);
-
-  const buy = async (pkg: PurchasesPackage) => {
+  const buy = async (pkg: StoreProduct) => {
     setBusy(true);
-    const ok = await buyPackage(pkg);
+    trackPurchaseStarted(pkg.id);
+    const ok = await buyProduct(pkg.id);
     setBusy(false);
-    if (ok) { await onChanged(); if (!hard) onClose(); }
-    else setNote('The store did not finish that purchase. You can try again, or restore.');
+    if (ok) {
+      trackPurchaseCompleted(pkg.id);
+      await onChanged();
+      onClose();
+    } else {
+      setNote('The store did not finish that purchase. You can try again, or restore.');
+    }
   };
 
   const restore = async () => {
     setBusy(true);
     const ok = await restorePurchases();
     setBusy(false);
-    if (ok) { await onChanged(); if (!hard) onClose(); }
-    else setNote('No active purchase was found to restore.');
-  };
-
-  const fallback = async () => {
-    setBusy(true);
-    const ok = await showPaywall();
-    setBusy(false);
-    if (ok) { await onChanged(); if (!hard) onClose(); }
-    else setNote('Plans are unavailable right now. Check your connection and try again.');
+    if (ok) {
+      trackPurchaseRestored();
+      await onChanged();
+      onClose();
+    } else {
+      setNote('No active purchase was found to restore.');
+    }
   };
 
   const body = (
@@ -100,7 +130,7 @@ export default function Paywall({
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Plus</Text>
-          <Text style={s.sub}>Your gentle place for moods and cycles. Notes stay on this phone.</Text>
+          <Text style={s.sub}>Unlock deeper insights. Period logging and manual dates stay free.</Text>
           <View style={[s.card, cardShadow]}>
             {BENEFITS.map((line) => (
               <Text key={line} style={s.item}>·  {line}</Text>
@@ -109,29 +139,28 @@ export default function Paywall({
           </View>
 
           {loading && <ActivityIndicator color={C.pink} style={{ marginTop: 18 }} />}
-          {!loading && packages.map((pkg) => {
-            const highlight = bestValue(pkg);
-            return (
-              <Pressable
-                key={`${pkg.identifier}:${pkg.product.identifier}`}
-                disabled={busy}
-                onPress={() => buy(pkg)}
-                style={[s.plan, cardShadow, highlight && s.planOn]}
-                accessibilityLabel={`Start ${pkg.product.title}`}
-              >
-                <View style={{ flex: 1 }}>
-                  {highlight && <Text style={s.badge}>Best value · 7-day free trial</Text>}
-                  <Text style={s.planTitle} numberOfLines={2}>{pkg.product.title}</Text>
-                  <Text style={s.planSub} numberOfLines={2}>{pkg.product.description}</Text>
-                </View>
-                <Text style={s.price}>{pkg.product.priceString}</Text>
-              </Pressable>
-            );
-          })}
+          {!loading && packages.map((pkg) => (
+            <Pressable
+              key={pkg.id}
+              disabled={busy}
+              onPress={() => buy(pkg)}
+              style={[s.plan, cardShadow, pkg.annual && s.planOn]}
+              accessibilityLabel={`Start ${pkg.title}`}
+            >
+              <View style={{ flex: 1 }}>
+                {pkg.annual && <Text style={s.badge}>Best value · 7-day free trial</Text>}
+                {!pkg.annual && <Text style={s.badge}>7-day free trial</Text>}
+                <Text style={s.planTitle} numberOfLines={2}>{pkg.title}</Text>
+                <Text style={s.planSub} numberOfLines={2}>{pkg.description}</Text>
+              </View>
+              <Text style={s.price}>{pkg.displayPrice}</Text>
+            </Pressable>
+          ))}
           {!loading && unavailable && (
             <View style={[s.card, { backgroundColor: '#F8F1E4' }]}>
-              <Text style={s.item}>Divi Plus is unavailable right now. You can restore a purchase you already made, or try again when you are online.</Text>
-              <Pressable onPress={fallback} disabled={busy} style={s.soft}><Text style={s.softTxt}>Try subscription options</Text></Pressable>
+              <Text style={s.item}>
+                Live App Store prices appear once products exist. Suggested: Annual {SUGGESTED_PRICES[PRODUCT_ANNUAL].display}, Monthly {SUGGESTED_PRICES[PRODUCT_MONTHLY].display}.
+              </Text>
             </View>
           )}
           {!!note && <Text style={s.note}>{note}</Text>}
@@ -141,15 +170,13 @@ export default function Paywall({
           </Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} accessibilityLabel="Terms of Use"><Text style={s.link}>Terms of Use</Text></Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} accessibilityLabel="Privacy Policy"><Text style={s.link}>Privacy Policy</Text></Pressable>
-          {!hard && (
-            <Pressable onPress={onClose} style={s.close} accessibilityLabel="Close paywall"><Text style={s.closeTxt}>Not now</Text></Pressable>
-          )}
+          <Pressable onPress={onClose} style={s.close} accessibilityLabel="Close paywall"><Text style={s.closeTxt}>Not now</Text></Pressable>
         </ScrollView>
       </SafeAreaView>
     </LinearGradient>
   );
 
-  if (hard) return visible ? body : null;
+  if (asScreen) return visible ? body : null;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -175,8 +202,6 @@ const s = StyleSheet.create({
   restore: { marginTop: 18, alignSelf: 'stretch', backgroundColor: C.solid, borderRadius: 24, paddingVertical: 15, alignItems: 'center' },
   restoreTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
   link: { color: C.pink, fontWeight: '700', fontSize: 15, marginTop: 12 },
-  soft: { marginTop: 12, backgroundColor: C.cta, borderRadius: 16, paddingVertical: 12, alignItems: 'center' },
-  softTxt: { color: C.ctaText, fontWeight: '800' },
   close: { marginTop: 8, paddingVertical: 8 },
   closeTxt: { color: C.sub, fontWeight: '700' },
 });

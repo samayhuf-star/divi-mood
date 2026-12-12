@@ -1,12 +1,12 @@
 import { shouldShowPastelOnboarding } from './onboardingFlow';
+import { shouldShowPostOnboardingPaywall } from './entitlement';
 
 export type AppRoute = 'loading' | 'onboarding' | 'paywall' | 'setup' | 'app';
 
 /**
  * Post-onboarding route.
- * The pastel intro (version 2) always comes first.
- * After that, Divi Plus is required before Home. There is no free bypass.
- * A new install still sets up a profile after the paywall, without clearing logs.
+ * Pastel intro first, then an optional dismissible Divi Plus paywall.
+ * Core logging stays free — entitlement is never required to reach setup or Home.
  */
 export function appRoute(input: {
   ready: boolean;
@@ -15,11 +15,15 @@ export function appRoute(input: {
   onboarded: boolean;
   hasProfile: boolean;
   entitled: boolean;
+  paywallSeenAfterOnboarding?: boolean;
 }): AppRoute {
   if (!input.ready) return 'loading';
   if (shouldShowPastelOnboarding(input)) return 'onboarding';
   if (!input.entitlementReady) return 'loading';
-  if (!input.entitled) return 'paywall';
+  if (shouldShowPostOnboardingPaywall({
+    entitled: input.entitled,
+    paywallSeenAfterOnboarding: !!input.paywallSeenAfterOnboarding,
+  })) return 'paywall';
   if (!input.onboarded || !input.hasProfile) return 'setup';
   return 'app';
 }

@@ -1,0 +1,65 @@
+import { Platform } from 'react-native';
+
+export type PaywallPlacement =
+  | 'post_onboarding'
+  | 'pro_feature'
+  | 'cycle_milestone'
+  | 'settings'
+  | 'unknown';
+
+type AnalyticsParams = Record<string, string | number | boolean | null | undefined>;
+
+let started = false;
+
+/**
+ * Firebase Analytics via @react-native-firebase/analytics.
+ * No-ops on web, when the native module is missing, or when GoogleService-Info.plist
+ * / google-services.json have not been supplied yet.
+ */
+export function initAnalytics(): void {
+  if (started || Platform.OS === 'web') return;
+  started = true;
+  void import('@react-native-firebase/analytics').catch(() => {});
+}
+
+async function log(name: string, params?: AnalyticsParams): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const mod = await import('@react-native-firebase/analytics');
+    const analytics = mod.getAnalytics();
+    const clean: Record<string, string | number> = {};
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        if (v === undefined || v === null) continue;
+        clean[k] = typeof v === 'boolean' ? (v ? 1 : 0) : v;
+      }
+    }
+    mod.logEvent(analytics, name, Object.keys(clean).length ? clean : undefined);
+  } catch {
+    /* analytics is best-effort */
+  }
+}
+
+export function trackOnboardingStart(): void {
+  void log('onboarding_start');
+}
+
+export function trackOnboardingComplete(): void {
+  void log('onboarding_complete');
+}
+
+export function trackPaywallShown(placement: PaywallPlacement): void {
+  void log('paywall_shown', { placement });
+}
+
+export function trackPurchaseStarted(productId: string): void {
+  void log('purchase_started', { product_id: productId });
+}
+
+export function trackPurchaseCompleted(productId: string): void {
+  void log('purchase_completed', { product_id: productId });
+}
+
+export function trackPurchaseRestored(): void {
+  void log('purchase_restored');
+}

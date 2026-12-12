@@ -1,130 +1,229 @@
-import { Platform } from 'react-native';
-import Purchases, { type PurchasesPackage } from 'react-native-purchases';
+import { Linking, Platform } from 'react-native';
+import {
+  PRODUCT_ANNUAL,
+  PRO_PRODUCT_IDS,
+  hasProEntitlement,
+  personSlots,
+  sortProProducts,
+} from './engine/entitlement';
 
-// RevenueCat: SDK + RevenueCat's own paywall (react-native-purchases-ui).
-// Set EXPO_PUBLIC_RC_IOS_KEY (public SDK key from the RevenueCat dashboard) and create an entitlement
-// called "premium". Plans: $2.99/week, $5.99/month, $29.99/year (7-day free trial on each), $39.99 lifetime. See PRICING.md.
-export const ENTITLEMENT = 'premium';
-const IOS_KEY = process.env.EXPO_PUBLIC_RC_IOS_KEY ?? '';
+export {
+  PRODUCT_ANNUAL,
+  PRODUCT_MONTHLY,
+  PRO_PRODUCT_IDS,
+  SUGGESTED_PRICES,
+} from './engine/entitlement';
+
+export interface StoreProduct {
+  id: string;
+  title: string;
+  description: string;
+  displayPrice: string;
+  annual: boolean;
+}
+
+type PurchaseLike = { productId?: string | null; id?: string | null };
+type EntitlementListener = (premium: boolean, slots: number) => void;
 
 let configured = false;
+let connecting: Promise<boolean> | null = null;
+const listeners = new Set<EntitlementListener>();
+let purchaseSub: { remove: () => void } | null = null;
+let errorSub: { remove: () => void } | null = null;
+let pendingBuy: {
+  resolve: (ok: boolean) => void;
+  productId: string;
+} | null = null;
+
+function notify(premium: boolean): void {
+  const slots = personSlots(premium);
+  listeners.forEach((l) => l(premium, slots));
+}
+
+async function loadIap() {
+  return import('expo-iap');
+}
+
+async function ensureConnected(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (configured) return true;
+  if (connecting) return connecting;
+  connecting = (async () => {
+    try {
+      const iap = await loadIap();
+      const ok = await iap.initConnection();
+      if (!ok) return false;
+      if (!purchaseSub) {
+        purchaseSub = iap.purchaseUpdatedListener((purchase) => {
+          void (async () => {
+            try {
+              await iap.finishTransaction({ purchase, isConsumable: false });
+            } catch { /* best-effort finish */ }
+            const premium = await isPremium();
+            notify(premium);
+            if (pendingBuy) {
+              const id = purchase.productId ?? '';
+              const match = !pendingBuy.productId || id === pendingBuy.productId || hasProEntitlement([id]);
+              pendingBuy.resolve(match && premium);
+              pendingBuy = null;
+            }
+          })();
+        });
+      }
+      if (!errorSub) {
+        errorSub = iap.purchaseErrorListener(() => {
+          if (pendingBuy) {
+            pendingBuy.resolve(false);
+            pendingBuy = null;
+          }
+        });
+      }
+      configured = true;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      connecting = null;
+    }
+  })();
+  return connecting;
+}
+
 export function initPurchases(): boolean {
-  if (Platform.OS === 'web' || configured || !IOS_KEY) return configured;
-  try {
-    if (__DEV__) Purchases.setLogLevel(Purchases.LOG_LEVEL.DEBUG);
-    Purchases.configure({ apiKey: IOS_KEY });
-    Purchases.enableAdServicesAttributionTokenCollection().catch(() => {}); // Apple Search Ads attribution (no ATT prompt needed)
-    configured = true;
-  } catch {
-    configured = false;
-  }
-  return configured;
+  if (Platform.OS === 'web') return false;
+  void ensureConnected();
+  return true;
+}
+
+function productIdsFromPurchases(purchases: PurchaseLike[]): string[] {
+  return purchases
+    .map((p) => p.productId || p.id || '')
+    .filter(Boolean);
 }
 
 export async function isPremium(): Promise<boolean> {
-  if (!initPurchases()) return false;
+  if (Platform.OS === 'web') return true;
+  if (!(await ensureConnected())) return false;
   try {
-    const info = await Purchases.getCustomerInfo();
-    return !!info.entitlements.active[ENTITLEMENT];
+    const iap = await loadIap();
+    if (typeof iap.hasActiveSubscriptions === 'function') {
+      const active = await iap.hasActiveSubscriptions([...PRO_PRODUCT_IDS]);
+      if (active) return true;
+    }
+    const purchases = await iap.getAvailablePurchases();
+    return hasProEntitlement(productIdsFromPurchases(purchases as PurchaseLike[]));
   } catch {
     return false;
   }
 }
 
-/** Shows RevenueCat's own paywall. Returns true when the user now has the entitlement. */
-export async function showPaywall(): Promise<boolean> {
-  if (!initPurchases()) return false;
-  try {
-    const RevenueCatUI = (await import('react-native-purchases-ui')).default;
-    await RevenueCatUI.presentPaywallIfNeeded({ requiredEntitlementIdentifier: ENTITLEMENT });
-    return await isPremium();
-  } catch {
-    return false;
-  }
-}
-
-export async function restorePurchases(): Promise<boolean> {
-  if (!initPurchases()) return false;
-  try {
-    const info = await Purchases.restorePurchases();
-    return !!info.entitlements.active[ENTITLEMENT];
-  } catch {
-    return false;
-  }
-}
-
-/**
- * How many people the user may track. Apple has no per-quantity subscriptions, so extra people are
- * sold as tiers: create RevenueCat entitlements people_2, people_3, ... and attach one subscription
- * product to each. Slots = 1 (free) or the highest active tier.
- */
 export async function getSlots(): Promise<number> {
-  if (Platform.OS === 'web') return 99; // web preview: unlimited
-  if (!initPurchases()) return 1;
+  if (Platform.OS === 'web') return 99;
+  return personSlots(await isPremium());
+}
+
+export function onEntitlementChange(cb: EntitlementListener): () => void {
+  listeners.add(cb);
+  return () => { listeners.delete(cb); };
+}
+
+/** No-op kept for call-site compatibility; attributes are not sent to a third party. */
+export function setPurchaseAttributes(_a: { people: number; mode: string; alerts: boolean }): void {}
+
+export async function openManageSubscriptions(): Promise<void> {
+  if (Platform.OS === 'web') return;
   try {
-    const info = await Purchases.getCustomerInfo();
-    let slots = 1;
-    for (const id of Object.keys(info.entitlements.active)) {
-      const m = /^people_(\d+)$/.exec(id);
-      if (m) slots = Math.max(slots, Number(m[1]));
+    const iap = await loadIap();
+    if (Platform.OS === 'ios' && typeof iap.showManageSubscriptionsIOS === 'function') {
+      await iap.showManageSubscriptionsIOS();
+      return;
     }
-    return slots;
+    await iap.deepLinkToSubscriptions({});
   } catch {
-    return 1;
+    Linking.openURL('https://apps.apple.com/account/subscriptions').catch(() => {});
   }
 }
 
-/** Live entitlement updates (renewal, expiry, refund, purchase on another device). Returns an unsubscribe. */
-export function onEntitlementChange(cb: (premium: boolean, slots: number) => void): () => void {
-  if (Platform.OS === 'web' || !initPurchases()) return () => {};
-  const fn = (info: any) => {
-    let slots = 1;
-    for (const id of Object.keys(info.entitlements.active)) {
-      const m = /^people_(\d+)$/.exec(id);
-      if (m) slots = Math.max(slots, Number(m[1]));
-    }
-    cb(!!info.entitlements.active[ENTITLEMENT], slots);
-  };
-  Purchases.addCustomerInfoUpdateListener(fn);
-  return () => { Purchases.removeCustomerInfoUpdateListener(fn); };
-}
-
-/** Non-personal attributes for RevenueCat charts and targeting. Never names or cycle data. */
-export function setPurchaseAttributes(a: { people: number; mode: string; alerts: boolean }): void {
-  if (Platform.OS === 'web' || !initPurchases()) return;
-  Purchases.setAttributes({ people_tracked: String(a.people), first_mode: a.mode, mood_alerts: a.alerts ? 'on' : 'off' }).catch(() => {});
-}
-
-/** RevenueCat Customer Center: manage or cancel, restore, refund help. */
+/** @deprecated Use openManageSubscriptions */
 export async function openCustomerCenter(): Promise<void> {
-  if (!initPurchases()) return;
-  try {
-    const RevenueCatUI = (await import('react-native-purchases-ui')).default;
-    await RevenueCatUI.presentCustomerCenter();
-  } catch { /* ignore */ }
+  return openManageSubscriptions();
 }
 
-/** Offerings for the in-app paywall. Empty when offline or not configured. */
-export async function loadPackages(): Promise<{ packages: PurchasesPackage[]; unavailable: boolean }> {
-  if (!initPurchases()) return { packages: [], unavailable: true };
+export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavailable: boolean }> {
+  if (Platform.OS === 'web') return { packages: [], unavailable: true };
+  if (!(await ensureConnected())) return { packages: [], unavailable: true };
   try {
-    const offerings = await Purchases.getOfferings();
-    const packages = Object.values(offerings.all ?? {}).flatMap((o) => o?.availablePackages ?? []);
-    const unique = new Map<string, PurchasesPackage>();
-    for (const p of packages) unique.set(`${p.identifier}:${p.product.identifier}`, p);
-    const list = [...unique.values()];
+    const iap = await loadIap();
+    const products = await iap.fetchProducts({
+      skus: [...PRO_PRODUCT_IDS],
+      type: 'subs',
+    });
+    const list = sortProProducts(
+      (products ?? []).map((p: { id: string; title: string; description: string; displayPrice: string }) => ({
+        id: p.id,
+        title: p.title,
+        description: p.description,
+        displayPrice: p.displayPrice,
+        annual: p.id === PRODUCT_ANNUAL,
+      })),
+    );
     return { packages: list, unavailable: list.length === 0 };
   } catch {
     return { packages: [], unavailable: true };
   }
 }
 
-/** Buys a package. A dismissed sheet or a failed store call returns false. */
-export async function buyPackage(pkg: PurchasesPackage): Promise<boolean> {
-  if (!initPurchases()) return false;
+export async function buyProduct(productId: string): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (!(await ensureConnected())) return false;
   try {
-    const { customerInfo } = await Purchases.purchasePackage(pkg);
-    return Object.keys(customerInfo.entitlements.active).length > 0;
+    const iap = await loadIap();
+    const result = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        if (pendingBuy) {
+          pendingBuy = null;
+          resolve(false);
+        }
+      }, 120_000);
+      pendingBuy = {
+        productId,
+        resolve: (ok) => {
+          clearTimeout(timer);
+          resolve(ok);
+        },
+      };
+      void iap.requestPurchase({
+        type: 'subs',
+        request: {
+          apple: { sku: productId },
+          google: { skus: [productId] },
+        },
+      }).catch(() => {
+        if (pendingBuy) {
+          pendingBuy.resolve(false);
+          pendingBuy = null;
+        }
+      });
+    });
+    return result;
+  } catch {
+    if (pendingBuy) {
+      pendingBuy.resolve(false);
+      pendingBuy = null;
+    }
+    return false;
+  }
+}
+
+export async function restorePurchases(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (!(await ensureConnected())) return false;
+  try {
+    const iap = await loadIap();
+    await iap.restorePurchases();
+    const premium = await isPremium();
+    notify(premium);
+    return premium;
   } catch {
     return false;
   }
