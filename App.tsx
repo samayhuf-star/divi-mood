@@ -52,7 +52,7 @@ const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.Reac
 ];
 
 function Root() {
-  const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood, periodStarts } = useStore();
+  const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, finishOnboarding, activeId, name: activeName, mode: activeMode, moods, setMood, periodStarts } = useStore();
   const [alertsOn] = useAlertSetting();
   const [tipsOn, setTipsOn] = useTipSetting();
   const [adding, setAdding] = useState(false);
@@ -234,7 +234,6 @@ function Root() {
     }
     return (
       <Onboarding
-        phase="slides"
         onDone={() => { trackOnboardingComplete(); }}
       />
     );
@@ -254,7 +253,14 @@ function Root() {
     );
   }
   if (route === 'setup') {
-    return <Onboarding phase="setup" onDone={() => {}} />;
+    return (
+      <LinearGradient colors={['#E4EEF8', '#F4F7FB', '#F7F3FB']} style={{ flex: 1 }}>
+        <SafeAreaView style={s.sheet} edges={['top', 'bottom']}>
+          <Text style={s.sheetTitle}>Set up your cycle</Text>
+          <PersonForm mode="self" submitLabel="Continue" onSubmit={(p) => { finishOnboarding(p); }} />
+        </SafeAreaView>
+      </LinearGradient>
+    );
   }
 
   if (lockEnabled && !unlocked) {

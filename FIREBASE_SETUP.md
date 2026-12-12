@@ -14,6 +14,7 @@ The app is wired for `@react-native-firebase/app` + `@react-native-firebase/anal
 Also enable **Google Analytics** for the Firebase project so events appear:
 
 - `onboarding_start`
+- `onboarding_step_1` … `onboarding_step_10` (one event per onboarding screen)
 - `onboarding_complete`
 - `paywall_shown` (param `placement`)
 - `purchase_started` (param `product_id`)

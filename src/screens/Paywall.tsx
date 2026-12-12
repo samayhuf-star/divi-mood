@@ -6,7 +6,9 @@ import Penguin from '../components/Penguin';
 import { C, cardShadow, serif } from '../theme';
 import {
   PRODUCT_ANNUAL,
+  PRODUCT_LIFETIME,
   PRODUCT_MONTHLY,
+  PRODUCT_WEEKLY,
   SUGGESTED_PRICES,
   buyProduct,
   loadPackages,
@@ -21,30 +23,50 @@ import {
   type PaywallPlacement,
 } from '../analytics';
 
-/** Apple-required auto-renewing subscription disclosure. */
-export const SUBSCRIPTION_DISCLOSURE = '7-day free trial on each plan. Cancel any time in the App Store. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. You can manage or cancel in your App Store account settings.';
+/** Apple-required auto-renewing subscription disclosure (subscriptions only). */
+export const SUBSCRIPTION_DISCLOSURE =
+  'Subscriptions include a 7-day free trial when offered in your region. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Subscriptions renew automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
 
 const BENEFITS = [
   'Advanced insights and estimate meter',
   'Full predictions history and averages',
   'Custom reminder times and pill nudges',
-  'Accent themes for Divi',
+  'Accent themes and CSV export',
+  'Up to five people',
 ];
 
 const FALLBACK: StoreProduct[] = [
   {
     id: PRODUCT_ANNUAL,
-    title: 'Divi Plus Annual',
+    title: 'Divi Mood Pro Annual',
     description: 'Best value · 7-day free trial',
     displayPrice: SUGGESTED_PRICES[PRODUCT_ANNUAL].display,
     annual: true,
+    lifetime: false,
   },
   {
     id: PRODUCT_MONTHLY,
-    title: 'Divi Plus Monthly',
+    title: 'Divi Mood Pro Monthly',
     description: '7-day free trial, then monthly',
     displayPrice: SUGGESTED_PRICES[PRODUCT_MONTHLY].display,
     annual: false,
+    lifetime: false,
+  },
+  {
+    id: PRODUCT_WEEKLY,
+    title: 'Divi Mood Pro Weekly',
+    description: '7-day free trial, then weekly',
+    displayPrice: SUGGESTED_PRICES[PRODUCT_WEEKLY].display,
+    annual: false,
+    lifetime: false,
+  },
+  {
+    id: PRODUCT_LIFETIME,
+    title: 'Divi Mood Pro Lifetime',
+    description: 'Pay once, keep Pro forever',
+    displayPrice: SUGGESTED_PRICES[PRODUCT_LIFETIME].display,
+    annual: false,
+    lifetime: true,
   },
 ];
 
@@ -55,7 +77,6 @@ export default function Paywall({
   onClose: () => void;
   onChanged: () => void | Promise<void>;
   placement?: PaywallPlacement;
-  /** Full-screen route after onboarding (no Modal chrome). */
   asScreen?: boolean;
 }) {
   const [packages, setPackages] = useState<StoreProduct[]>([]);
@@ -129,7 +150,7 @@ export default function Paywall({
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
-          <Text style={s.h}>Divi Plus</Text>
+          <Text style={s.h}>Divi Mood Pro</Text>
           <Text style={s.sub}>Unlock deeper insights. Period logging and manual dates stay free.</Text>
           <View style={[s.card, cardShadow]}>
             {BENEFITS.map((line) => (
@@ -149,7 +170,8 @@ export default function Paywall({
             >
               <View style={{ flex: 1 }}>
                 {pkg.annual && <Text style={s.badge}>Best value · 7-day free trial</Text>}
-                {!pkg.annual && <Text style={s.badge}>7-day free trial</Text>}
+                {pkg.lifetime && <Text style={s.badge}>One-time purchase</Text>}
+                {!pkg.annual && !pkg.lifetime && <Text style={s.badge}>7-day free trial</Text>}
                 <Text style={s.planTitle} numberOfLines={2}>{pkg.title}</Text>
                 <Text style={s.planSub} numberOfLines={2}>{pkg.description}</Text>
               </View>
@@ -159,7 +181,7 @@ export default function Paywall({
           {!loading && unavailable && (
             <View style={[s.card, { backgroundColor: '#F8F1E4' }]}>
               <Text style={s.item}>
-                Live App Store prices appear once products exist. Suggested: Annual {SUGGESTED_PRICES[PRODUCT_ANNUAL].display}, Monthly {SUGGESTED_PRICES[PRODUCT_MONTHLY].display}.
+                Live App Store prices appear once products exist in group Divi Mood Pro. Suggested: Weekly {SUGGESTED_PRICES[PRODUCT_WEEKLY].display}, Monthly {SUGGESTED_PRICES[PRODUCT_MONTHLY].display}, Annual {SUGGESTED_PRICES[PRODUCT_ANNUAL].display}, Lifetime {SUGGESTED_PRICES[PRODUCT_LIFETIME].display}.
               </Text>
             </View>
           )}

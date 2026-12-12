@@ -1,4 +1,4 @@
-import { PASTEL_ONBOARDING_VERSION } from './onboardingFlow';
+import { ONBOARDING_VERSION } from './onboardingFlow';
 import { appRoute } from './gate';
 
 const ready = { ready: true, entitlementReady: true, hasProfile: true };
@@ -13,7 +13,7 @@ describe('post-onboarding routing', () => {
   it('shows a dismissible paywall after the intro when Divi Plus is not active yet', () => {
     expect(appRoute({
       ...ready,
-      onboardingVersion: PASTEL_ONBOARDING_VERSION,
+      onboardingVersion: ONBOARDING_VERSION,
       onboarded: true,
       entitled: false,
       paywallSeenAfterOnboarding: false,
@@ -23,7 +23,7 @@ describe('post-onboarding routing', () => {
   it('lets free users into the app after dismissing the post-onboarding paywall', () => {
     expect(appRoute({
       ...ready,
-      onboardingVersion: PASTEL_ONBOARDING_VERSION,
+      onboardingVersion: ONBOARDING_VERSION,
       onboarded: true,
       entitled: false,
       paywallSeenAfterOnboarding: true,
@@ -33,7 +33,7 @@ describe('post-onboarding routing', () => {
   it('opens the main app when onboarding is done and Divi Plus is active', () => {
     expect(appRoute({
       ...ready,
-      onboardingVersion: PASTEL_ONBOARDING_VERSION,
+      onboardingVersion: ONBOARDING_VERSION,
       onboarded: true,
       entitled: true,
     })).toBe('app');
@@ -43,7 +43,7 @@ describe('post-onboarding routing', () => {
     expect(appRoute({
       ready: true,
       entitlementReady: true,
-      onboardingVersion: PASTEL_ONBOARDING_VERSION,
+      onboardingVersion: ONBOARDING_VERSION,
       onboarded: false,
       hasProfile: false,
       entitled: false,
@@ -52,7 +52,7 @@ describe('post-onboarding routing', () => {
     expect(appRoute({
       ready: true,
       entitlementReady: true,
-      onboardingVersion: PASTEL_ONBOARDING_VERSION,
+      onboardingVersion: ONBOARDING_VERSION,
       onboarded: false,
       hasProfile: false,
       entitled: true,
