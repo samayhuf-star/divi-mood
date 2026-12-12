@@ -1,26 +1,34 @@
 /**
  * StoreKit product IDs and Pro entitlement rules.
- * Create these auto-renewable subscriptions in App Store Connect:
- * - com.samay.wifeymood.pro.annual  (~$29.99/yr, 7-day free trial)
- * - com.samay.wifeymood.pro.monthly (~$4.99/mo, 7-day free trial)
+ * Subscription group in App Store Connect: **Divi Mood Pro**
+ * Create these in App Store Connect (bundle `com.samay.wifeymood`):
+ * - com.samay.wifeymood.pro.weekly   (~$2.99/wk, auto-renewable, optional 7-day trial)
+ * - com.samay.wifeymood.pro.monthly  (~$4.99/mo, auto-renewable, 7-day trial) — ASC 6846344988
+ * - com.samay.wifeymood.pro.annual   (~$29.99/yr, auto-renewable, 7-day trial) — ASC 6846344886
+ * - com.samay.wifeymood.pro.lifetime (~$39.99, non-consumable in-app purchase)
  */
 
-export const PRODUCT_ANNUAL = 'com.samay.wifeymood.pro.annual';
+export const PRODUCT_WEEKLY = 'com.samay.wifeymood.pro.weekly';
 export const PRODUCT_MONTHLY = 'com.samay.wifeymood.pro.monthly';
+export const PRODUCT_ANNUAL = 'com.samay.wifeymood.pro.annual';
+export const PRODUCT_LIFETIME = 'com.samay.wifeymood.pro.lifetime';
 
-export const PRO_PRODUCT_IDS = [PRODUCT_ANNUAL, PRODUCT_MONTHLY] as const;
+export const PRO_SUBSCRIPTION_IDS = [PRODUCT_WEEKLY, PRODUCT_MONTHLY, PRODUCT_ANNUAL] as const;
+export const PRO_PRODUCT_IDS = [...PRO_SUBSCRIPTION_IDS, PRODUCT_LIFETIME] as const;
 export type ProProductId = (typeof PRO_PRODUCT_IDS)[number];
 
-/** Suggested App Store prices for a period / mood tracker (set in ASC). */
+/** Suggested App Store prices (set in ASC). */
 export const SUGGESTED_PRICES = {
-  [PRODUCT_ANNUAL]: { display: '$29.99/year', trialDays: 7 },
+  [PRODUCT_WEEKLY]: { display: '$2.99/week', trialDays: 7 },
   [PRODUCT_MONTHLY]: { display: '$4.99/month', trialDays: 7 },
+  [PRODUCT_ANNUAL]: { display: '$29.99/year', trialDays: 7 },
+  [PRODUCT_LIFETIME]: { display: '$39.99 once', trialDays: 0 },
 } as const;
 
 export const FREE_PERSON_SLOTS = 1;
 export const PRO_PERSON_SLOTS = 5;
 
-/** Cycles logged before we gently offer Divi Plus once. */
+/** Cycles logged before we gently offer Divi Mood Pro once. */
 export const PAYWALL_AFTER_CYCLES = 3;
 
 export type ProFeature =
@@ -31,7 +39,7 @@ export type ProFeature =
   | 'csvExport'
   | 'extraPeople';
 
-/** Features that require an active Pro subscription. Core period logging stays free. */
+/** Features that require an active Pro subscription or lifetime unlock. */
 export const PRO_FEATURES: readonly ProFeature[] = [
   'insights',
   'predictionsHistory',
@@ -43,6 +51,10 @@ export const PRO_FEATURES: readonly ProFeature[] = [
 
 export function isProProductId(id: string): id is ProProductId {
   return (PRO_PRODUCT_IDS as readonly string[]).includes(id);
+}
+
+export function isSubscriptionProductId(id: string): boolean {
+  return (PRO_SUBSCRIPTION_IDS as readonly string[]).includes(id);
 }
 
 /** True when any active StoreKit purchase maps to a Pro product. */
@@ -59,20 +71,29 @@ export function canUseProFeature(entitled: boolean, feature: ProFeature): boolea
   return entitled;
 }
 
-/** Prefer annual as the highlighted plan. */
+/** Prefer annual as the highlighted plan; lifetime last. */
 export function sortProProducts<T extends { id: string }>(products: T[]): T[] {
-  return [...products].sort((a, b) => {
-    const rank = (id: string) => (id === PRODUCT_ANNUAL ? 0 : id === PRODUCT_MONTHLY ? 1 : 2);
-    return rank(a.id) - rank(b.id);
-  });
+  return [...products].sort((a, b) => rankProduct(a.id) - rankProduct(b.id));
+}
+
+function rankProduct(id: string): number {
+  if (id === PRODUCT_ANNUAL) return 0;
+  if (id === PRODUCT_MONTHLY) return 1;
+  if (id === PRODUCT_WEEKLY) return 2;
+  if (id === PRODUCT_LIFETIME) return 3;
+  return 4;
 }
 
 export function isAnnualProduct(id: string): boolean {
   return id === PRODUCT_ANNUAL;
 }
 
+export function isLifetimeProduct(id: string): boolean {
+  return id === PRODUCT_LIFETIME;
+}
+
 /**
- * After pastel onboarding, show a soft paywall once until dismissed or purchased.
+ * After onboarding, show a soft paywall once until dismissed or purchased.
  * Entitlement is never required to reach setup or the main app.
  */
 export function shouldShowPostOnboardingPaywall(input: {

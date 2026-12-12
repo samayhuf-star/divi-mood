@@ -35,15 +35,15 @@ const ADMOB = {
   androidInterstitialUnitId: 'ca-app-pub-1744216572388334/8437608113', // REAL Android interstitial unit
 
   /**
-   * Rewarded, native and app-open unit IDs.
-   * TEST: Google's official sample units until the real Divi Mood units are created.
+   * Rewarded, native and app-open unit IDs (production).
+   * __DEV__ builds use Google sample units via src/ads/remoteConfig.ts (TestIds).
    */
-  iosRewardedUnitId: 'ca-app-pub-3940256099942544/1712485313', // TEST — replace with real iOS rewarded unit
-  androidRewardedUnitId: 'ca-app-pub-3940256099942544/5224354917', // TEST — replace with real Android rewarded unit
-  iosNativeUnitId: 'ca-app-pub-3940256099942544/3986624511', // TEST — replace with real iOS native unit
-  androidNativeUnitId: 'ca-app-pub-3940256099942544/2247696110', // TEST — replace with real Android native unit
-  iosAppOpenUnitId: 'ca-app-pub-3940256099942544/5575463023', // TEST — replace with real iOS app-open unit
-  androidAppOpenUnitId: 'ca-app-pub-3940256099942544/9257395921', // TEST — replace with real Android app-open unit
+  iosRewardedUnitId: 'ca-app-pub-1744216572388334/8612480894',
+  androidRewardedUnitId: 'ca-app-pub-1744216572388334/7055856644',
+  iosNativeUnitId: 'ca-app-pub-1744216572388334/3322167758',
+  androidNativeUnitId: 'ca-app-pub-1744216572388334/3612656849',
+  iosAppOpenUnitId: 'ca-app-pub-1744216572388334/2009086086',
+  androidAppOpenUnitId: 'ca-app-pub-1744216572388334/3924802986',
 };
 
 module.exports = ADMOB;

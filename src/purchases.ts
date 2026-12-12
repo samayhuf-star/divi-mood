@@ -1,16 +1,22 @@
 import { Linking, Platform } from 'react-native';
 import {
   PRODUCT_ANNUAL,
-  PRO_PRODUCT_IDS,
+  PRODUCT_LIFETIME,
+  PRO_SUBSCRIPTION_IDS,
   hasProEntitlement,
+  isLifetimeProduct,
+  isSubscriptionProductId,
   personSlots,
   sortProProducts,
 } from './engine/entitlement';
 
 export {
   PRODUCT_ANNUAL,
+  PRODUCT_LIFETIME,
   PRODUCT_MONTHLY,
+  PRODUCT_WEEKLY,
   PRO_PRODUCT_IDS,
+  PRO_SUBSCRIPTION_IDS,
   SUGGESTED_PRICES,
 } from './engine/entitlement';
 
@@ -20,6 +26,7 @@ export interface StoreProduct {
   description: string;
   displayPrice: string;
   annual: boolean;
+  lifetime: boolean;
 }
 
 type PurchaseLike = { productId?: string | null; id?: string | null };
@@ -107,7 +114,7 @@ export async function isPremium(): Promise<boolean> {
   try {
     const iap = await loadIap();
     if (typeof iap.hasActiveSubscriptions === 'function') {
-      const active = await iap.hasActiveSubscriptions([...PRO_PRODUCT_IDS]);
+      const active = await iap.hasActiveSubscriptions([...PRO_SUBSCRIPTION_IDS]);
       if (active) return true;
     }
     const purchases = await iap.getAvailablePurchases();
@@ -149,24 +156,30 @@ export async function openCustomerCenter(): Promise<void> {
   return openManageSubscriptions();
 }
 
+function mapProduct(p: { id: string; title: string; description: string; displayPrice: string }): StoreProduct {
+  return {
+    id: p.id,
+    title: p.title,
+    description: p.description,
+    displayPrice: p.displayPrice,
+    annual: p.id === PRODUCT_ANNUAL,
+    lifetime: isLifetimeProduct(p.id),
+  };
+}
+
 export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavailable: boolean }> {
   if (Platform.OS === 'web') return { packages: [], unavailable: true };
   if (!(await ensureConnected())) return { packages: [], unavailable: true };
   try {
     const iap = await loadIap();
-    const products = await iap.fetchProducts({
-      skus: [...PRO_PRODUCT_IDS],
-      type: 'subs',
-    });
-    const list = sortProProducts(
-      (products ?? []).map((p: { id: string; title: string; description: string; displayPrice: string }) => ({
-        id: p.id,
-        title: p.title,
-        description: p.description,
-        displayPrice: p.displayPrice,
-        annual: p.id === PRODUCT_ANNUAL,
-      })),
+    const [subs, inApp] = await Promise.all([
+      iap.fetchProducts({ skus: [...PRO_SUBSCRIPTION_IDS], type: 'subs' }),
+      iap.fetchProducts({ skus: [PRODUCT_LIFETIME], type: 'in-app' }),
+    ]);
+    const combined = [...(subs ?? []), ...(inApp ?? [])].map((p) =>
+      mapProduct(p as { id: string; title: string; description: string; displayPrice: string }),
     );
+    const list = sortProProducts(combined);
     return { packages: list, unavailable: list.length === 0 };
   } catch {
     return { packages: [], unavailable: true };
@@ -176,6 +189,7 @@ export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavai
 export async function buyProduct(productId: string): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   if (!(await ensureConnected())) return false;
+  const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
   try {
     const iap = await loadIap();
     const result = await new Promise<boolean>((resolve) => {
@@ -193,7 +207,7 @@ export async function buyProduct(productId: string): Promise<boolean> {
         },
       };
       void iap.requestPurchase({
-        type: 'subs',
+        type: purchaseType,
         request: {
           apple: { sku: productId },
           google: { skus: [productId] },
