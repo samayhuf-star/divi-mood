@@ -1,21 +1,33 @@
 # Divi Mood pricing
 
-Decided by Samay (17 Nov 2026; updated later the same day to $2.99 / $4.99 / $29.99, all with a 7-day free trial), so no competitor re-pricing was done; first-build price points below.
+Native App Store subscriptions via StoreKit (`expo-iap`). RevenueCat has been removed.
 
-| Plan | Price | Trial | RevenueCat package |
+| Plan | Suggested price | Trial | Product ID |
 |---|---|---|---|
-| Weekly | $2.99 | 7 days | `$rc_weekly` |
-| Monthly | $4.99 | 7 days | `$rc_monthly` |
-| Yearly | $29.99 | 7 days | `$rc_annual` |
+| Annual | $29.99 / year | 7 days | `com.samay.wifeymood.pro.annual` |
+| Monthly | $4.99 / month | 7 days | `com.samay.wifeymood.pro.monthly` |
 
-Entitlement: `premium` (risk meter, 7-day forecast). Free: first person, calendar, flow and mood log, Divi, full history.
+Create both as auto-renewable subscriptions in App Store Connect (bundle `com.samay.wifeymood`), with a 7-day free trial introductory offer on each.
 
-Extra people (assumption, $1.99/month each, to be confirmed): subscription tiers mapped to entitlements `people_2`, `people_3`, `people_4`, `people_5` (slots = 1 + highest active tier), because Apple has no per-quantity subscriptions.
+## Free vs Divi Plus
 
-Offering `default` holds weekly, monthly, yearly. Offering `people` holds the four tier products. Always presented with RevenueCat's own paywall.
+**Free (always):**
+- Core period logging, including manual start / end date editing
+- Mood, flow, symptoms, journal notes
+- Calendar and basic cycle overview
+- App lock, default period / fertile / daily mood reminders
+- First person profile
 
-## RevenueCat setup (17 Nov 2026)
-- Project "Divi Mood", iOS app com.samay.wifeymood, entitlement `premium`.
-- Offering `default`: $rc_annual -> divi_plus_yearly, $rc_monthly -> divi_plus_monthly, $rc_weekly -> divi_plus_weekly.
-- RevenueCat paywall (teal, Divi penguin) published on `default`; Terms/Privacy point to apps.esamay.live/divimood/terms and /privacy (pages still to be created).
-- Prices in the editor preview are placeholders until the App Store Connect products exist.
+**Divi Plus:**
+- Advanced insights (estimate meter / 7-day partner mood notes)
+- Predictions history and averages
+- Custom reminder times and optional pill nudges
+- Accent themes
+- CSV export
+- Extra people (up to 5)
+
+## Paywall placements
+
+- Soft, dismissible paywall right after pastel onboarding
+- When tapping a Pro feature
+- Once after logging a few cycles

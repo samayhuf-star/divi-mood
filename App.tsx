@@ -20,10 +20,19 @@ import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src
 import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
 import { todayStr } from './src/engine/cycle';
 import { appRoute } from './src/engine/gate';
+import { shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
 import { syncWidget } from './src/widgetSync';
-import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases, setPurchaseAttributes } from './src/purchases';
+import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
+import { initAnalytics, trackOnboardingComplete, trackOnboardingStart, type PaywallPlacement } from './src/analytics';
 import { getLockSettings, isLockLoaded, subscribeLock } from './src/appLock';
+import {
+  getPaywallPrefs,
+  isPaywallPrefsLoaded,
+  markCycleMilestonePaywallShown,
+  markPostOnboardingPaywallSeen,
+  subscribePaywallPrefs,
+} from './src/paywallPrefs';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -35,7 +44,7 @@ const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.Reac
 ];
 
 function Root() {
-  const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood } = useStore();
+  const { ready, onboarded, onboardingVersion, profiles, addProfile, restartProfile, activeId, name: activeName, mode: activeMode, moods, setMood, periodStarts } = useStore();
   const [alertsOn] = useAlertSetting();
   const [tipsOn, setTipsOn] = useTipSetting();
   const [adding, setAdding] = useState(false);
@@ -45,20 +54,30 @@ function Root() {
   const [premium, setPremium] = useState(Platform.OS === 'web');
   const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web');
   const [paywall, setPaywall] = useState(false);
+  const [paywallPlacement, setPaywallPlacement] = useState<PaywallPlacement>('unknown');
+  const [paywallPrefs, setPaywallPrefs] = useState(getPaywallPrefs());
+  const [paywallPrefsReady, setPaywallPrefsReady] = useState(isPaywallPrefsLoaded());
   const [moodOpen, setMoodOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
   const [lockEnabled, setLockEnabled] = useState(getLockSettings().enabled);
   const [unlocked, setUnlocked] = useState(!getLockSettings().enabled);
+  const onboardingTracked = useRef(false);
 
   useEffect(() => {
     initPurchases();
     initOneSignal();
+    initAnalytics();
     if (Platform.OS !== 'web') {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
     }
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
+
+  useEffect(() => subscribePaywallPrefs((p) => {
+    setPaywallPrefs(p);
+    setPaywallPrefsReady(true);
+  }), []);
 
   const prevLockEnabled = useRef(getLockSettings().enabled);
   useEffect(() => subscribeLock((s) => {
@@ -73,10 +92,6 @@ function Root() {
   }), []);
 
   useEffect(() => {
-    if (onboarded) setPurchaseAttributes({ people: profiles.length, mode: profiles[0]?.mode ?? 'self', alerts: alertsOn });
-  }, [onboarded, profiles.length, alertsOn]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
     if (!ready) return;
     const run = () => {
       if (!onboarded) { cancelMoodAlerts(); return; }
@@ -89,7 +104,12 @@ function Root() {
     };
     run();
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') run();
+      if (state === 'active') {
+        run();
+        if (Platform.OS !== 'web') {
+          void refreshPurchases().catch(() => {});
+        }
+      }
       if (state === 'background' && lockEnabled) setUnlocked(false);
     });
     return () => sub.remove();
@@ -101,28 +121,49 @@ function Root() {
     if (a) syncWidget({ name: a.name, mode: a.mode, starts: startsFromFlows(a.flows), settings: a.settings });
   }, [ready, onboarded, profiles, activeId]);
 
+  useEffect(() => {
+    if (!ready || !onboarded || premium || !paywallPrefsReady) return;
+    if (shouldShowCycleMilestonePaywall({
+      entitled: premium,
+      cycleCount: periodStarts.length,
+      cyclePaywallShown: paywallPrefs.cycleMilestoneShown,
+    })) {
+      markCycleMilestonePaywallShown();
+      setPaywallPlacement('cycle_milestone');
+      setPaywall(true);
+    }
+  }, [ready, onboarded, premium, periodStarts.length, paywallPrefs.cycleMilestoneShown, paywallPrefsReady]);
+
   const refreshPurchases = async () => {
     if (Platform.OS === 'web') { setPremium(true); setSlots(99); return; }
     setPremium(await isPremium());
     setSlots(await getSlots());
   };
-  const unlock = () => setPaywall(true);
+  const unlock = (placement: PaywallPlacement = 'pro_feature') => {
+    setPaywallPlacement(placement);
+    setPaywall(true);
+  };
   const addPerson = async () => {
     const n = Platform.OS === 'web' ? 99 : await getSlots();
     setSlots(n);
-    if (profiles.length >= n) { setPaywall(true); return; }
+    if (profiles.length >= n) { unlock('pro_feature'); return; }
     setAdding(true);
   };
   const restore = async () => { if (await restorePurchases()) setPremium(true); };
 
+  const dismissPostOnboardingPaywall = () => {
+    markPostOnboardingPaywallSeen();
+  };
+
   const header = { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };
   const route = appRoute({
-    ready,
+    ready: ready && paywallPrefsReady,
     entitlementReady,
     onboardingVersion,
     onboarded,
     hasProfile: profiles.length > 0,
     entitled: premium,
+    paywallSeenAfterOnboarding: paywallPrefs.seenAfterOnboarding,
   });
 
   if (route === 'loading') {
@@ -133,10 +174,30 @@ function Root() {
     );
   }
   if (route === 'onboarding') {
-    return <Onboarding phase="slides" onDone={() => {}} />;
+    if (!onboardingTracked.current) {
+      onboardingTracked.current = true;
+      trackOnboardingStart();
+    }
+    return (
+      <Onboarding
+        phase="slides"
+        onDone={() => { trackOnboardingComplete(); }}
+      />
+    );
   }
   if (route === 'paywall') {
-    return <Paywall hard visible onClose={() => {}} onChanged={refreshPurchases} />;
+    return (
+      <Paywall
+        asScreen
+        visible
+        placement="post_onboarding"
+        onClose={dismissPostOnboardingPaywall}
+        onChanged={async () => {
+          await refreshPurchases();
+          markPostOnboardingPaywallSeen();
+        }}
+      />
+    );
   }
   if (route === 'setup') {
     return <Onboarding phase="setup" onDone={() => {}} />;
@@ -164,10 +225,10 @@ function Root() {
       </View>
     );
   } else if (tab === 'home') body = <Home {...header} onCalendar={() => setTab('calendar')} onMood={() => setMoodOpen(true)} />;
-  else if (tab === 'calendar') body = <Cycle {...header} premium={premium} onUnlock={unlock} />;
+  else if (tab === 'calendar') body = <Cycle {...header} premium={premium} onUnlock={() => unlock('pro_feature')} />;
   else if (tab === 'journal') body = <Journal {...header} onMood={() => setMoodOpen(true)} />;
   else if (tab === 'partner') body = <Partner tipsOn={tipsOn} onTips={() => setTipsOpen(true)} onAdd={addPerson} slots={slots} />;
-  else body = <Settings premium={premium} onUnlock={unlock} onRestore={restore} onRestart={() => setRestarting(true)} />;
+  else body = <Settings premium={premium} onUnlock={() => unlock('settings')} onRestore={restore} onRestart={() => setRestarting(true)} />;
 
   return (
     <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} locations={[0, 0.55, 1]} style={{ flex: 1 }}>
@@ -205,7 +266,12 @@ function Root() {
         onClose={() => setTipsOpen(false)}
         onSettings={() => { setTipsOpen(false); setTab('settings'); }}
       />
-      <Paywall visible={paywall} onClose={() => setPaywall(false)} onChanged={refreshPurchases} />
+      <Paywall
+        visible={paywall}
+        placement={paywallPlacement}
+        onClose={() => setPaywall(false)}
+        onChanged={refreshPurchases}
+      />
     </LinearGradient>
   );
 }

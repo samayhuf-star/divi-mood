@@ -4,7 +4,7 @@ import { C, ESTIMATE, cardShadow, serif } from '../theme';
 import { useStore, startsFromFlows } from '../store';
 import { useSoundSetting } from '../sound';
 import { useAlertSetting, useTipSetting } from '../notifications';
-import { openCustomerCenter } from '../purchases';
+import { openManageSubscriptions } from '../purchases';
 import { shareApp } from '../share';
 import DoctorSummary from '../components/DoctorSummary';
 import NotificationsSettings from './NotificationsSettings';
@@ -19,6 +19,7 @@ import {
   type LockSettings,
 } from '../appLock';
 import { todayStr } from '../engine/cycle';
+import { ACCENT_THEMES, getAccentTheme, setAccentTheme, subscribeAccentTheme, type AccentTheme } from '../themePrefs';
 
 function Step({ label, v, min, max, onChange }: { label: string; v: number; min: number; max: number; onChange: (n: number) => void }) {
   return (
@@ -56,14 +57,16 @@ export default function Settings({
   const lastLogged = periodStarts[periodStarts.length - 1] ?? todayStr();
   const [lastDraft, setLastDraft] = useState(lastLogged);
   const [bioAvailable, setBioAvailable] = useState(false);
+  const [accent, setAccent] = useState<AccentTheme>(getAccentTheme());
 
   useEffect(() => subscribeLock(setLock), []);
+  useEffect(() => subscribeAccentTheme(setAccent), []);
   useEffect(() => {
     canUseBiometrics().then(setBioAvailable).catch(() => setBioAvailable(false));
   }, []);
 
   if (notifOpen) {
-    return <NotificationsSettings onBack={() => setNotifOpen(false)} />;
+    return <NotificationsSettings premium={premium} onUnlock={onUnlock} onBack={() => setNotifOpen(false)} />;
   }
 
   const reset = () => {
@@ -228,6 +231,33 @@ export default function Settings({
       </View>
 
       <View style={[s.card, cardShadow]}>
+        <Text style={s.title}>Theme {premium ? '' : '(Divi Plus)'}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+          {ACCENT_THEMES.map((t) => {
+            const on = accent === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => {
+                  if (!premium) { onUnlock(); return; }
+                  setAccentTheme(t.id);
+                }}
+                accessibilityLabel={`Theme ${t.label}`}
+                style={{
+                  width: 64, alignItems: 'center', paddingVertical: 8, borderRadius: 14,
+                  backgroundColor: on ? '#F4F7FF' : '#fff', borderWidth: 1.5, borderColor: on ? t.swatch : C.line,
+                }}
+              >
+                <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: t.swatch }} />
+                <Text style={{ color: C.ink, fontSize: 11, fontWeight: '700', marginTop: 4 }}>{t.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={s.small}>Accent colors for Divi. Sky stays free as the default.</Text>
+      </View>
+
+      <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Data</Text>
         <Pressable onPress={exportCsv} accessibilityLabel="Export CSV" style={s.outline}>
           <Text style={s.outlineTxt}>{premium ? 'Export CSV' : 'Export CSV (Divi Plus)'}</Text>
@@ -243,7 +273,7 @@ export default function Settings({
           </Pressable>
         )}
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
-        {Platform.OS !== 'web' && <Pressable onPress={openCustomerCenter} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
+        {Platform.OS !== 'web' && <Pressable onPress={openManageSubscriptions} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
       </View>
 
       <View style={[s.card, cardShadow]}>

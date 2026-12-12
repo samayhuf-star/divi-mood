@@ -21,6 +21,8 @@ import {
   type SymptomId,
 } from './engine/symptoms';
 import { clearAppLock } from './appLock';
+import { clearPaywallPrefs } from './paywallPrefs';
+import { clearAccentTheme } from './themePrefs';
 
 // All data lives on the device only. No account, no server, nothing shared.
 export type Mode = 'self' | 'partner'; // self = own cycle, partner = someone else's mood forecast from what the user enters
@@ -247,6 +249,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         clearTipPreference();
         clearReminderPrefs();
         clearAppLock();
+        clearPaywallPrefs();
+        clearAccentTheme();
         cancelAllMoodAlerts();
         RESET_KEYS.forEach((k) => { if (k !== KEY) AsyncStorage.removeItem(k).catch(() => {}); });
         update(() => freshData() as Data);
