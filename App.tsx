@@ -33,6 +33,11 @@ import {
   markPostOnboardingPaywallSeen,
   subscribePaywallPrefs,
 } from './src/paywallPrefs';
+import { initAds } from './src/ads/init';
+import { AdBanner } from './src/ads/AdBanner';
+import { maybeShowInterstitial, preloadInterstitial } from './src/ads/interstitial';
+import { loadAdSessionState, markAdSessionCompleted } from './src/ads/session';
+import { shouldShowBanner } from './src/engine/adGate';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -67,12 +72,18 @@ function Root() {
     initPurchases();
     initOneSignal();
     initAnalytics();
+    initAds();
+    void loadAdSessionState();
     if (Platform.OS !== 'web') {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
     }
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
+
+  useEffect(() => {
+    preloadInterstitial(premium);
+  }, [premium]);
 
   useEffect(() => subscribePaywallPrefs((p) => {
     setPaywallPrefs(p);
@@ -110,7 +121,10 @@ function Root() {
           void refreshPurchases().catch(() => {});
         }
       }
-      if (state === 'background' && lockEnabled) setUnlocked(false);
+      if (state === 'background') {
+        void markAdSessionCompleted();
+        if (lockEnabled) setUnlocked(false);
+      }
     });
     return () => sub.remove();
   }, [ready, onboarded, profiles, alertsOn, tipsOn, lockEnabled]);
@@ -235,6 +249,9 @@ function Root() {
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         {body}
       </SafeAreaView>
+      {!restarting && !adding && !paywall && shouldShowBanner({ entitled: premium, tab }) && (
+        <AdBanner entitled={premium} />
+      )}
       {!restarting && !adding && (
         <SafeAreaView edges={['bottom']} style={s.tabSafe}>
           <View style={[s.tabs, cardShadow]}>
@@ -257,7 +274,11 @@ function Root() {
         visible={moodOpen}
         current={moods[todayStr()] ?? null}
         onCancel={() => setMoodOpen(false)}
-        onConfirm={(level) => { setMood(todayStr(), level); setMoodOpen(false); }}
+        onConfirm={(level) => {
+          setMood(todayStr(), level);
+          setMoodOpen(false);
+          void maybeShowInterstitial(premium);
+        }}
       />
       <TipsSheet
         visible={tipsOpen}

@@ -63,3 +63,11 @@ export function trackPurchaseCompleted(productId: string): void {
 export function trackPurchaseRestored(): void {
   void log('purchase_restored');
 }
+
+export function trackAdImpressionBanner(): void {
+  void log('ad_impression_banner');
+}
+
+export function trackAdShownInterstitial(): void {
+  void log('ad_shown_interstitial');
+}
