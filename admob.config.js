@@ -3,11 +3,7 @@
  *
  * Publisher: pub-1744216572388334
  *
- * CURRENTLY USING GOOGLE'S OFFICIAL TEST IDs (safe for development).
- * Drop in real IDs under that publisher before shipping a production build:
- *   1. Replace every `TEST — replace with real` value below.
- *   2. Rebuild the native app (EAS / prebuild) so the Expo config plugin
- *      picks up the new app IDs.
+ * Real production IDs (publisher pub-1744216572388334).
  *
  * Google sample app IDs: https://developers.google.com/admob/ios/test-ads
  *                        https://developers.google.com/admob/android/test-ads
@@ -21,22 +17,22 @@ const ADMOB = {
    * App IDs (native — also wired into the Expo config plugin via app.config.js).
    * REAL: ca-app-pub-1744216572388334~XXXXXXXXXX
    */
-  iosAppId: 'ca-app-pub-3940256099942544~1458002511', // TEST — replace with real iOS App ID
-  androidAppId: 'ca-app-pub-3940256099942544~3347511713', // TEST — replace with real Android App ID
+  iosAppId: 'ca-app-pub-1744216572388334~2577555580', // REAL iOS App ID
+  androidAppId: 'ca-app-pub-1744216572388334~3376853125', // REAL Android App ID
 
   /**
    * Adaptive banner unit IDs.
    * REAL: ca-app-pub-1744216572388334/XXXXXXXXXX
    */
-  iosBannerUnitId: 'ca-app-pub-3940256099942544/2435281174', // TEST — replace with real iOS banner unit
-  androidBannerUnitId: 'ca-app-pub-3940256099942544/9214589741', // TEST — replace with real Android banner unit
+  iosBannerUnitId: 'ca-app-pub-1744216572388334/4026368622', // REAL iOS banner unit
+  androidBannerUnitId: 'ca-app-pub-1744216572388334/1591776975', // REAL Android banner unit
 
   /**
    * Interstitial unit IDs.
    * REAL: ca-app-pub-1744216572388334/XXXXXXXXXX
    */
-  iosInterstitialUnitId: 'ca-app-pub-3940256099942544/4411468910', // TEST — replace with real iOS interstitial unit
-  androidInterstitialUnitId: 'ca-app-pub-3940256099942544/1033173712', // TEST — replace with real Android interstitial unit
+  iosInterstitialUnitId: 'ca-app-pub-1744216572388334/1121003687', // REAL iOS interstitial unit
+  androidInterstitialUnitId: 'ca-app-pub-1744216572388334/8437608113', // REAL Android interstitial unit
 };
 
 module.exports = ADMOB;
