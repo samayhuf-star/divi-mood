@@ -34,8 +34,9 @@ yarn-error.*
 .env*.local
 
 # Firebase — Samay supplies real downloads; never commit invented keys
-GoogleService-Info.plist
-google-services.json
+# Tracked (force-added in b19b8e7) and must be uploaded to EAS, so not ignored:
+# GoogleService-Info.plist
+# google-services.json
 
 # typescript
 *.tsbuildinfo
