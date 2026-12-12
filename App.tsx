@@ -33,6 +33,14 @@ import {
   markPostOnboardingPaywallSeen,
   subscribePaywallPrefs,
 } from './src/paywallPrefs';
+import { initAds } from './src/ads/init';
+import { AdBanner } from './src/ads/AdBanner';
+import { maybeShowInterstitial, preloadInterstitial } from './src/ads/interstitial';
+import { loadAdSessionState, markAdSessionCompleted } from './src/ads/session';
+import { maybeShowAppOpen, preloadAppOpen } from './src/ads/appOpen';
+import { setAdContext } from './src/ads/fullscreen';
+import { loadAdRemoteConfig } from './src/ads/remoteConfig';
+import { shouldShowBanner } from './src/engine/adGate';
 
 type Tab = 'home' | 'calendar' | 'journal' | 'partner' | 'settings';
 const TABS: { id: Tab; label: string; Icon: (p: { color: string }) => React.ReactNode }[] = [
@@ -67,12 +75,20 @@ function Root() {
     initPurchases();
     initOneSignal();
     initAnalytics();
+    initAds();
+    loadAdRemoteConfig();
+    void loadAdSessionState();
     if (Platform.OS !== 'web') {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
     }
     return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
   }, []);
+
+  useEffect(() => {
+    preloadInterstitial(premium);
+    preloadAppOpen(premium);
+  }, [premium]);
 
   useEffect(() => subscribePaywallPrefs((p) => {
     setPaywallPrefs(p);
@@ -110,7 +126,10 @@ function Root() {
           void refreshPurchases().catch(() => {});
         }
       }
-      if (state === 'background' && lockEnabled) setUnlocked(false);
+      if (state === 'background') {
+        void markAdSessionCompleted();
+        if (lockEnabled) setUnlocked(false);
+      }
     });
     return () => sub.remove();
   }, [ready, onboarded, profiles, alertsOn, tipsOn, lockEnabled]);
@@ -165,6 +184,41 @@ function Root() {
     entitled: premium,
     paywallSeenAfterOnboarding: paywallPrefs.seenAfterOnboarding,
   });
+
+  // Keep the shared full-screen ad gate aware of onboarding, paywall and lock state.
+  const postOnboardingPaywall = route === 'paywall';
+  const lockShowing = lockEnabled && !unlocked;
+  useEffect(() => {
+    setAdContext({
+      entitled: premium,
+      onboarding: route !== 'app',
+      paywallVisible: paywall || postOnboardingPaywall,
+      locked: lockShowing,
+    });
+  }, [route, premium, paywall, postOnboardingPaywall, lockShowing]);
+
+  // App-open ad on cold start (never on the first launch; shared full-screen cap applies).
+  const coldStartAppOpenTried = useRef(false);
+  useEffect(() => {
+    if (coldStartAppOpenTried.current || route !== 'app' || lockShowing || paywall) return;
+    coldStartAppOpenTried.current = true;
+    const t = setTimeout(() => { void maybeShowAppOpen(); }, 800);
+    return () => clearTimeout(t);
+  }, [route, lockShowing, paywall]);
+
+  // App-open ad when returning from the background.
+  const wentBackground = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') wentBackground.current = true;
+      if (state === 'active' && wentBackground.current) {
+        wentBackground.current = false;
+        void maybeShowAppOpen();
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
 
   if (route === 'loading') {
     return (
@@ -226,7 +280,7 @@ function Root() {
     );
   } else if (tab === 'home') body = <Home {...header} onCalendar={() => setTab('calendar')} onMood={() => setMoodOpen(true)} />;
   else if (tab === 'calendar') body = <Cycle {...header} premium={premium} onUnlock={() => unlock('pro_feature')} />;
-  else if (tab === 'journal') body = <Journal {...header} onMood={() => setMoodOpen(true)} />;
+  else if (tab === 'journal') body = <Journal {...header} premium={premium} onMood={() => setMoodOpen(true)} />;
   else if (tab === 'partner') body = <Partner tipsOn={tipsOn} onTips={() => setTipsOpen(true)} onAdd={addPerson} slots={slots} />;
   else body = <Settings premium={premium} onUnlock={() => unlock('settings')} onRestore={restore} onRestart={() => setRestarting(true)} />;
 
@@ -235,6 +289,9 @@ function Root() {
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         {body}
       </SafeAreaView>
+      {!restarting && !adding && !paywall && shouldShowBanner({ entitled: premium, tab }) && (
+        <AdBanner entitled={premium} />
+      )}
       {!restarting && !adding && (
         <SafeAreaView edges={['bottom']} style={s.tabSafe}>
           <View style={[s.tabs, cardShadow]}>
@@ -257,7 +314,11 @@ function Root() {
         visible={moodOpen}
         current={moods[todayStr()] ?? null}
         onCancel={() => setMoodOpen(false)}
-        onConfirm={(level) => { setMood(todayStr(), level); setMoodOpen(false); }}
+        onConfirm={(level) => {
+          setMood(todayStr(), level);
+          setMoodOpen(false);
+          void maybeShowInterstitial(premium);
+        }}
       />
       <TipsSheet
         visible={tipsOpen}
