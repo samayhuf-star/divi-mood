@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=390, initial-scale=1" />
+  <title>Divi Mood Flo UI demo</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    body { margin: 0; background: #E7F0FA; color: #1a1a2e; }
+    section { width: 390px; margin: 24px auto; padding: 16px; }
+    h2 { font-family: Georgia, serif; font-size: 26px; text-align: center; margin: 0 0 12px; }
+    .card { background: #fff; border-radius: 28px; padding: 14px; box-shadow: 0 8px 16px #8aa0c422; }
+    .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 13px; }
+    .cell { min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+    .logged { background: #E85D7A; color: #fff; border-radius: 50%; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+    .predicted { border: 2px dashed #F2A8BC; border-radius: 50%; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+    .fertile { background: #C5E8E0; border-radius: 50%; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; }
+    .ovulation { background: #6BBFAC; color: #fff; border-radius: 50%; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+    .plain { padding-top: 10px; font-weight: 600; }
+    .today-lbl { font-size: 8px; font-weight: 800; }
+    .ring { box-shadow: 0 0 0 2px #1a1a2e; border-radius: 50%; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; font-size: 10px; color: #556; }
+    .daycard { background: #f7f8fc; border-radius: 18px; padding: 12px; margin-top: 12px; }
+    .btn { background: #E85D7A; color: #fff; text-align: center; padding: 10px; border-radius: 16px; font-weight: 800; margin-top: 8px; }
+    .link { color: #E85D7A; font-weight: 800; margin-top: 8px; }
+    .edit { background: #fff; border-radius: 20px; padding: 14px; box-shadow: 0 4px 12px #0001; }
+    .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .pink { color: #E85D7A; font-weight: 700; }
+    .check { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #e4d9ee; margin-top: 4px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+    .check.on { background: #E85D7A; border-color: #E85D7A; color: #fff; }
+    .pill { background: #E85D7A; color: #fff; text-align: center; padding: 14px; border-radius: 24px; font-weight: 800; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <section id="calendar-demo">
+    <h2>Cycle · November</h2>
+    <div class="card">
+      <motion-placeholder aria-hidden="true"></motion-placeholder>
+      <div class="grid" id="cal-grid"></div>
+      <div class="legend">
+        <span>● Logged period</span><span>◌ Predicted</span><span>● Fertile</span><span>● Ovulation</span><span>◎ Today</span>
+      </div>
+      <div class="daycard">
+        <strong>Cycle day 14</strong> · Fertile window<br />
+        Next period · Dec 26 · Ovulation · Nov 18<br />
+        <div class="btn">Log period</div>
+        <div class="link">Edit period dates</div>
+      </div>
+    </div>
+  </section>
+  <section id="edit-demo">
+    <h2>Edit period dates</h2>
+    <div class="edit">
+      <div class="bar">
+        <span class="pink">Cancel</span>
+        <strong>Edit period dates</strong>
+        <span class="pink">Save</span>
+      </div>
+      <p style="font-size:12px;color:#667">Tap days to toggle · first tap pre-fills 5 days</p>
+      <p><strong>November 2025</strong></p>
+      <div class="grid" id="edit-grid"></div>
+      <div class="pill">Save</div>
+    </div>
+  </section>
+  <script>
+    const cal = document.getElementById('cal-grid');
+    const logged = new Set([6,7,8,9,10]);
+    for (let d = 1; d <= 30; d++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      let inner = '';
+      if (d === 13) inner = '<span class="today-lbl">Today</span>';
+      if (logged.has(d)) inner += `<div class="logged ring">${d}</div>`;
+      else if (d >= 24 && d <= 28) inner += `<div class="predicted">${d}</div>`;
+      else if (d >= 16 && d <= 19) inner += `<div class="fertile">${d}</div>`;
+      else if (d === 18) inner += `<div class="ovulation">${d}</div>`;
+      else inner += `<span class="plain">${d}</span>`;
+      cell.innerHTML = inner;
+      cal.appendChild(cell);
+    }
+    const edit = document.getElementById('edit-grid');
+    const period = new Set([6,7,8,9,10]);
+    for (let d = 1; d <= 30; d++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      const on = period.has(d);
+      cell.innerHTML = `<div>${d}</div><div class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</div>`;
+      edit.appendChild(cell);
+    }
+  </script>
+</body>
+</html>

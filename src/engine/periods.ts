@@ -1,5 +1,6 @@
 // Pure period-span helpers for manual logging. Dates are local YYYY-MM-DD strings.
-import { addDays, averageCycle, cleanStarts, diffDays, type CycleSettings, type DateStr } from './cycle';
+import { addDays, averageCycle, cleanStarts, diffDays, todayStr, type CycleSettings, type DateStr } from './cycle';
+import { logPeriodStartDays } from './periodDays';
 import type { Flow } from '../theme';
 
 export interface PeriodSpan {
@@ -70,19 +71,19 @@ export function cycleHistory(
   };
 }
 
-/** Mark `date` as a period start and seed typical bleeding days. */
+/** Mark `date` as a period start and seed typical bleeding days (never past today). */
 export function markPeriodStarted(
   flows: Record<DateStr, Flow>,
   date: DateStr,
   periodLength: number,
+  today?: DateStr,
 ): Record<DateStr, Flow> {
-  const next = { ...flows };
-  const len = Math.max(1, Math.min(14, periodLength));
-  for (let i = 0; i < len; i++) {
-    const d = addDays(date, i);
-    if (!isBleed(next[d])) next[d] = i === 0 || i === len - 1 ? 'light' : 'medium';
-  }
-  return next;
+  return logPeriodStartDays(
+    flows,
+    date,
+    { cycleLength: 28, periodLength, lutealLength: 14 },
+    today ?? todayStr(),
+  );
 }
 
 /** End the open period on `date` (keep bleed through date, clear later days in that run). */
