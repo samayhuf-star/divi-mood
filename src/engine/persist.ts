@@ -2,7 +2,9 @@
 // Version 1.0.0 stored either a single-person blob or `{ profiles: [...] }` under wifeymood.v1.
 
 import { DEFAULT_SETTINGS, type CycleSettings } from './cycle';
+import { migrateOverlongPeriodFlows } from './periodDays';
 import type { DaySymptoms } from './symptoms';
+import type { Flow } from '../theme';
 
 export const DATA_KEY = 'wifeymood.v1';
 export const TIPS_KEY = 'wifeymood.tips';
@@ -61,16 +63,19 @@ function asSymptoms(raw: unknown): Record<string, DaySymptoms> {
 
 function asProfile(raw: any, fallbackMode: 'self' | 'partner'): StoredProfile {
   const mode = raw?.mode === 'partner' ? 'partner' : raw?.mode === 'self' ? 'self' : fallbackMode;
+  const settings = { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) };
+  const flowsRaw = raw?.flows && typeof raw.flows === 'object' ? { ...raw.flows } : {};
+  const flows = migrateOverlongPeriodFlows(flowsRaw as Record<string, Flow>, settings);
   return {
     id: typeof raw?.id === 'string' && raw.id ? raw.id : uid(),
     name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name : mode === 'partner' ? 'Wifey' : 'Me',
     mode,
     irregular: !!raw?.irregular,
-    flows: raw?.flows && typeof raw.flows === 'object' ? { ...raw.flows } : {},
+    flows,
     moods: raw?.moods && typeof raw.moods === 'object' ? { ...raw.moods } : {},
     notes: raw?.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
     symptoms: asSymptoms(raw?.symptoms),
-    settings: { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) },
+    settings,
   };
 }
 

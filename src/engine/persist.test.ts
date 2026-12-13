@@ -45,6 +45,24 @@ describe('local data compatibility', () => {
     expect(saved.profiles[1].settings.cycleLength).toBe(27);
   });
 
+  it('caps overlong period spans on migrate', () => {
+    const long: Record<string, string> = {};
+    for (let i = 0; i < 20; i++) long[`2025-11-${String(6 + i).padStart(2, '0')}`] = 'medium';
+    const saved = migrate({
+      onboarded: true,
+      disclaimerAccepted: true,
+      activeId: 'a',
+      profiles: [{
+        id: 'a', name: 'Me', mode: 'self', irregular: false, flows: long, moods: {},
+        settings: { cycleLength: 28, periodLength: 5, lutealLength: 14 },
+      }],
+    });
+    const keys = Object.keys(saved.profiles[0].flows).filter((d) => d.startsWith('2025-11-')).sort();
+    expect(keys.length).toBe(5);
+    expect(keys[0]).toBe('2025-11-06');
+    expect(keys[4]).toBe('2025-11-10');
+  });
+
   it('starts fresh when storage is empty or corrupt', () => {
     expect(migrate(null)).toEqual(freshData());
     expect(migrate('nope')).toEqual(freshData());

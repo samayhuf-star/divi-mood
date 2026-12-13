@@ -5,9 +5,9 @@ import type { Flow } from './theme';
 import { cancelAllMoodAlerts, clearTipPreference, clearReminderPrefs } from './notifications';
 import { DATA_KEY, freshData, migrate, RESET_KEYS, type StoredData } from './engine/persist';
 import { ONBOARDING_VERSION, markPastelOnboarding } from './engine/onboardingFlow';
+import { logPeriodEndOnDay, logPeriodStartDays } from './engine/periodDays';
 import {
   deletePeriod,
-  markPeriodEnded,
   markPeriodStarted,
   periodsFromFlows,
   setPeriodRange,
@@ -84,6 +84,8 @@ interface Ctx {
   editPeriod: (prevStart: DateStr, start: DateStr, end: DateStr) => void;
   /** Delete a logged period span. */
   removePeriod: (start: DateStr) => void;
+  /** Replace bleed days from Flo-style editor (recalculates starts/predictions). */
+  replaceFlows: (flows: Record<DateStr, Flow>) => void;
   /** Move last period start without wiping moods/notes (Settings). */
   setLastPeriodDate: (d: DateStr) => void;
   switchProfile: (id: string) => void;
@@ -112,7 +114,12 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 export function makeProfile(p: NewPerson): Profile {
   const flows: Record<DateStr, Flow> = {};
   if (p.lastPeriod) {
-    for (let i = 0; i < p.periodLength; i++) flows[addDays(p.lastPeriod, i)] = i < 1 || i > p.periodLength - 2 ? 'light' : 'medium';
+    const seeded = logPeriodStartDays(
+      {},
+      p.lastPeriod,
+      { ...DEFAULT_SETTINGS, cycleLength: p.cycleLength, periodLength: p.periodLength },
+    );
+    Object.assign(flows, seeded);
   }
   return {
     id: uid(),
@@ -204,12 +211,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setSettings: (s) => patchActive((p) => ({ ...p, settings: { ...p.settings, ...s } })),
       logPeriodStart: (d) => patchActive((p) => ({
         ...p,
-        flows: markPeriodStarted(p.flows, d, p.settings.periodLength),
+        flows: logPeriodStartDays(p.flows, d, p.settings),
       })),
       logPeriodEnd: (d) => patchActive((p) => ({
         ...p,
-        flows: markPeriodEnded(p.flows, d),
+        flows: logPeriodEndOnDay(p.flows, d),
       })),
+      replaceFlows: (flows) => patchActive((p) => ({ ...p, flows: { ...flows } })),
       editPeriod: (prevStart, start, end) => patchActive((p) => ({
         ...p,
         flows: setPeriodRange(p.flows, start, end, prevStart),
