@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { HeaderActions } from '../components/HeaderActions';
 import Calendar from '../components/Calendar';
 import DayInfo from '../components/DayInfo';
@@ -9,6 +9,14 @@ import CycleHistory from '../components/CycleHistory';
 import Insights from './Insights';
 import { C, ESTIMATE, FLOWS, cardShadow, serif } from '../theme';
 import { MOODS, addDays, cycleInfoFor, diffDays, todayStr, type MoodLevel } from '../engine/cycle';
+import {
+  applyPeriodEditDayTap,
+  createPeriodEditDraft,
+  periodEndFromTypical,
+  validatePeriodRange,
+  type PeriodEditDraft,
+} from '../engine/periodEdit';
+import { periodsFromFlows, type PeriodSpan } from '../engine/periods';
 import { useStore } from '../store';
 import { niceDate } from '../format';
 import { rewardedOfferAvailable, showRewardedAd } from '../ads/rewarded';
@@ -39,13 +47,15 @@ export default function Cycle({
   };
   const {
     periodStarts, flows, moods, notes, symptoms, settings,
-    setFlow, setMood, setNote, setSymptom, setDayEnergy, mode, name,
+    setFlow, setMood, setNote, setSymptom, setDayEnergy, mode, name, editPeriod,
   } = useStore();
   const today = todayStr();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(today);
   const [insights, setInsights] = useState(false);
   const [noteDraft, setNoteDraft] = useState(notes[today] ?? '');
+  const [periodEdit, setPeriodEdit] = useState<PeriodEditDraft | null>(null);
   const partner = mode === 'partner';
   const info = cycleInfoFor(today, periodStarts, settings);
   const future = selected > today;
@@ -62,8 +72,60 @@ export default function Cycle({
     setNoteDraft(notes[d] ?? '');
   };
 
+  const beginPeriodEdit = (span: PeriodSpan) => {
+    setPeriodEdit(createPeriodEditDraft(span));
+    setMonth(span.start);
+    setSelected(span.start);
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: 0, animated: true }));
+  };
+
+  const cancelPeriodEdit = () => setPeriodEdit(null);
+
+  const savePeriodEdit = () => {
+    if (!periodEdit?.draftStart || !periodEdit.draftEnd) {
+      Alert.alert('Select dates', 'Tap a start date, then an end date on the calendar.');
+      return;
+    }
+    const err = validatePeriodRange(
+      periodEdit.draftStart,
+      periodEdit.draftEnd,
+      today,
+      periodsFromFlows(flows),
+      periodEdit.originalStart,
+    );
+    if (err) {
+      Alert.alert('Check the dates', err);
+      return;
+    }
+    editPeriod(periodEdit.originalStart, periodEdit.draftStart, periodEdit.draftEnd);
+    setPeriodEdit(null);
+  };
+
+  const useTypicalLength = () => {
+    if (!periodEdit?.draftStart) {
+      Alert.alert('Select a start date', 'Tap the day your period started on the calendar.');
+      return;
+    }
+    const end = periodEndFromTypical(periodEdit.draftStart, settings.periodLength);
+    setPeriodEdit({ ...periodEdit, draftEnd: end > today ? today : end, step: 'end' });
+    setSelected(periodEdit.draftStart);
+  };
+
+  const onCalendarDay = (d: string) => {
+    if (periodEdit) {
+      const next = applyPeriodEditDayTap(periodEdit, d, today);
+      if (next) {
+        setPeriodEdit(next);
+        setSelected(d);
+        setNoteDraft(notes[d] ?? '');
+      }
+      return;
+    }
+    pickDay(d);
+  };
+
   return (
-    <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scrollRef} contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={s.top}>
         <View style={{ flex: 1 }} />
         <HeaderActions tipsOn={tipsOn} onTips={onTips} onInvite={onInvite} />
@@ -72,17 +134,39 @@ export default function Cycle({
       <Text style={s.h}>Cycle</Text>
       <Text style={s.sub}>Track mood, flow, symptoms, and fertile days</Text>
 
+      {periodEdit && (
+        <View style={s.editBanner}>
+          <Text style={s.editBannerSub}>
+            Editing period: tap start date, then end date
+            {periodEdit.step === 'end' ? ' (now pick end)' : ''}
+          </Text>
+          <View style={s.editBannerRow}>
+            <Pressable onPress={useTypicalLength} style={s.editBtn} accessibilityLabel="Use typical period length">
+              <Text style={s.editBtnTxt}>Use typical length</Text>
+            </Pressable>
+            <Pressable onPress={savePeriodEdit} style={[s.editBtn, s.editBtnPrimary]} accessibilityLabel="Save period edit">
+              <Text style={[s.editBtnTxt, { color: '#fff' }]}>Save</Text>
+            </Pressable>
+            <Pressable onPress={cancelPeriodEdit} style={s.editBtn} accessibilityLabel="Cancel period edit">
+              <Text style={s.editBtnTxt}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       <View style={{ marginTop: 8 }}>
         <Calendar
           month={month}
           onMonth={setMonth}
           selected={selected}
-          onSelect={pickDay}
+          onSelect={onCalendarDay}
           starts={periodStarts}
           flows={flows}
           moods={moods}
           settings={settings}
           hideLegend
+          editRangeStart={periodEdit?.draftStart}
+          editRangeEnd={periodEdit?.draftEnd}
         />
       </View>
 
@@ -90,7 +174,13 @@ export default function Cycle({
         <Text style={s.cardTitle}>{selected === today ? 'Today' : niceDate(selected)} · {name}</Text>
         <DayInfo date={selected} starts={periodStarts} settings={settings} partner={partner} />
 
-        <PeriodActions date={selected} flows={flows} partner={partner} />
+        <PeriodActions
+          date={selected}
+          flows={flows}
+          partner={partner}
+          periodEditOriginalStart={periodEdit?.originalStart ?? null}
+          onBeginEdit={beginPeriodEdit}
+        />
 
         <Text style={s.label}>Mood</Text>
         <View style={s.chips}>
@@ -243,4 +333,10 @@ const s = StyleSheet.create({
   colV: { color: C.sub, fontSize: 11, textAlign: 'center', marginTop: 4, lineHeight: 15 },
   colD: { color: C.ink, fontWeight: '800', fontSize: 12, marginTop: 4, textAlign: 'center' },
   fine: { color: C.sub, fontSize: 11, textAlign: 'center', marginTop: 8 },
+  editBanner: { backgroundColor: '#FFF8FA', borderRadius: 18, borderWidth: 1.5, borderColor: '#E888A8', padding: 12, marginTop: 10 },
+  editBannerSub: { color: C.ink, fontWeight: '700', fontSize: 14, lineHeight: 20 },
+  editBannerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  editBtn: { borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: '#fff' },
+  editBtnPrimary: { backgroundColor: C.solid, borderColor: C.solid },
+  editBtnTxt: { color: C.ink, fontWeight: '700', fontSize: 12 },
 });

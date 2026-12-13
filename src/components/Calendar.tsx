@@ -19,9 +19,22 @@ interface Props {
   settings: CycleSettings;
   hideLegend?: boolean;
   onCollapse?: () => void;
+  /** Highlight an inclusive range while editing a past period on the calendar. */
+  editRangeStart?: DateStr | null;
+  editRangeEnd?: DateStr | null;
 }
 
-export default function Calendar({ month, onMonth, selected, onSelect, starts, flows, moods, settings, hideLegend, onCollapse }: Props) {
+function inEditRange(d: DateStr, start: DateStr | null | undefined, end: DateStr | null | undefined): boolean {
+  if (!start) return false;
+  const last = end ?? start;
+  if (last < start) return d === start || d === last;
+  return d >= start && d <= last;
+}
+
+export default function Calendar({
+  month, onMonth, selected, onSelect, starts, flows, moods, settings, hideLegend, onCollapse,
+  editRangeStart, editRangeEnd,
+}: Props) {
   const m = parse(month);
   const year = m.getFullYear();
   const mon = m.getMonth();
@@ -65,6 +78,7 @@ export default function Calendar({ month, onMonth, selected, onSelect, starts, f
           const st = kind ? KIND_STYLE[kind] : null;
           const dim = focus && kind !== focus && !(focus === 'period' && kind === 'periodLight');
           const isSel = d === selected;
+          const inEdit = inEditRange(d, editRangeStart, editRangeEnd);
           return (
             <Pressable key={i} style={s.cell} onPress={() => onSelect(d)} accessibilityLabel={`Select ${d}`}>
               <View
@@ -73,8 +87,9 @@ export default function Calendar({ month, onMonth, selected, onSelect, starts, f
                   st && { backgroundColor: st.bg },
                   st?.border && { borderWidth: 2, borderColor: st.border, borderStyle: st.dashed ? 'dashed' : 'solid' },
                   dim && { opacity: 0.25 },
+                  inEdit && { backgroundColor: '#F9D0E0', borderWidth: 2, borderColor: '#E888A8', borderStyle: 'solid' },
                   isSel && { borderWidth: 2.5, borderColor: C.ink, borderStyle: 'solid' },
-                  d === today && !isSel && { borderWidth: 2, borderColor: C.lilac, borderStyle: 'solid' },
+                  d === today && !isSel && !inEdit && { borderWidth: 2, borderColor: C.lilac, borderStyle: 'solid' },
                 ]}
               >
                 <Text style={[s.num, st?.white && { color: '#fff', fontWeight: '800' }]}>{Number(d.slice(8))}</Text>

@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { C } from '../theme';
-import { addDays, todayStr, type DateStr } from '../engine/cycle';
+import { todayStr, type DateStr } from '../engine/cycle';
 import { periodsFromFlows, type PeriodSpan } from '../engine/periods';
 import { niceDate } from '../format';
 import type { Flow } from '../theme';
@@ -12,19 +12,21 @@ export default function PeriodActions({
   date,
   flows,
   partner,
+  periodEditOriginalStart,
+  onBeginEdit,
 }: {
   date: DateStr;
   flows: Record<DateStr, Flow>;
   partner: boolean;
+  /** When set, a period is being edited on the calendar above. */
+  periodEditOriginalStart?: DateStr | null;
+  onBeginEdit: (span: PeriodSpan) => void;
 }) {
-  const { logPeriodStart, logPeriodEnd, editPeriod, removePeriod, settings } = useStore();
+  const { logPeriodStart, logPeriodEnd, removePeriod, settings } = useStore();
   const today = todayStr();
   const future = date > today;
   const spans = useMemo(() => periodsFromFlows(flows), [flows]);
   const onDay = spans.find((p) => date >= p.start && date <= p.end);
-  const [editing, setEditing] = useState<PeriodSpan | null>(null);
-  const [editStart, setEditStart] = useState('');
-  const [editEnd, setEditEnd] = useState('');
 
   const confirmDelete = (start: DateStr) => {
     const run = () => removePeriod(start);
@@ -35,35 +37,23 @@ export default function PeriodActions({
     ]);
   };
 
-  const saveEdit = () => {
-    if (!editing) return;
-    const start = editStart.trim();
-    const end = editEnd.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) {
-      Alert.alert('Check the dates', 'Use YYYY-MM-DD and make sure the end is on or after the start.');
-      return;
-    }
-    editPeriod(editing.start, start, end);
-    setEditing(null);
-  };
-
   return (
     <View style={s.wrap}>
       <Text style={s.label}>{partner ? 'Their period' : 'Period logging'}</Text>
       <View style={s.row}>
         <Pressable
-          disabled={future}
+          disabled={future || !!periodEditOriginalStart}
           accessibilityLabel="Period started"
           onPress={() => logPeriodStart(date)}
-          style={[s.btn, onDay?.start === date && s.btnOn, future && s.dim]}
+          style={[s.btn, onDay?.start === date && s.btnOn, (future || periodEditOriginalStart) && s.dim]}
         >
           <Text style={s.btnTxt}>Period started</Text>
         </Pressable>
         <Pressable
-          disabled={future}
+          disabled={future || !!periodEditOriginalStart}
           accessibilityLabel="Period ended"
           onPress={() => logPeriodEnd(date)}
-          style={[s.btn, onDay?.end === date && s.btnOn, future && s.dim]}
+          style={[s.btn, onDay?.end === date && s.btnOn, (future || periodEditOriginalStart) && s.dim]}
         >
           <Text style={s.btnTxt}>Period ended</Text>
         </Pressable>
@@ -76,45 +66,33 @@ export default function PeriodActions({
 
       <Text style={[s.label, { marginTop: 12 }]}>Past periods</Text>
       {spans.length === 0 && <Text style={s.hint}>No periods logged yet. Tap a day and mark when it started.</Text>}
-      {spans.slice().reverse().map((p) => (
-        <View key={p.start} style={s.item}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.itemTitle}>{niceDate(p.start)} – {niceDate(p.end)}</Text>
-            <Text style={s.hint}>{p.length} days</Text>
-          </View>
-          <Pressable
-            accessibilityLabel={`Edit period starting ${p.start}`}
-            onPress={() => { setEditing(p); setEditStart(p.start); setEditEnd(p.end); }}
-            style={s.linkBtn}
-          >
-            <Text style={s.link}>Edit</Text>
-          </Pressable>
-          <Pressable accessibilityLabel={`Delete period starting ${p.start}`} onPress={() => confirmDelete(p.start)} style={s.linkBtn}>
-            <Text style={s.danger}>Delete</Text>
-          </Pressable>
-        </View>
-      ))}
-
-      {editing && (
-        <View style={s.edit}>
-          <Text style={s.itemTitle}>Edit period</Text>
-          <Text style={s.hint}>Start (YYYY-MM-DD)</Text>
-          <TextInput value={editStart} onChangeText={setEditStart} autoCapitalize="none" style={s.input} accessibilityLabel="Period start date" />
-          <Text style={s.hint}>End (YYYY-MM-DD)</Text>
-          <TextInput value={editEnd} onChangeText={setEditEnd} autoCapitalize="none" style={s.input} accessibilityLabel="Period end date" />
-          <View style={s.row}>
-            <Pressable onPress={() => setEditEnd(addDays(editStart || editing.start, Math.max(0, settings.periodLength - 1)))} style={s.btn}>
-              <Text style={s.btnTxt}>Use typical length</Text>
+      {spans.slice().reverse().map((p) => {
+        const editingThis = periodEditOriginalStart === p.start;
+        return (
+          <View key={p.start} style={s.item}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.itemTitle}>{niceDate(p.start)} – {niceDate(p.end)}</Text>
+              <Text style={s.hint}>{p.length} days{editingThis ? ' · editing on calendar' : ''}</Text>
+            </View>
+            <Pressable
+              accessibilityLabel={`Edit period starting ${p.start}`}
+              disabled={!!periodEditOriginalStart && !editingThis}
+              onPress={() => onBeginEdit(p)}
+              style={[s.linkBtn, periodEditOriginalStart && !editingThis && s.dim]}
+            >
+              <Text style={s.link}>{editingThis ? 'Editing…' : 'Edit'}</Text>
             </Pressable>
-            <Pressable onPress={saveEdit} style={[s.btn, s.btnOn]} accessibilityLabel="Save period edit">
-              <Text style={s.btnTxt}>Save</Text>
-            </Pressable>
-            <Pressable onPress={() => setEditing(null)} style={s.btn}>
-              <Text style={s.btnTxt}>Cancel</Text>
+            <Pressable
+              accessibilityLabel={`Delete period starting ${p.start}`}
+              disabled={!!periodEditOriginalStart}
+              onPress={() => confirmDelete(p.start)}
+              style={[s.linkBtn, periodEditOriginalStart && s.dim]}
+            >
+              <Text style={s.danger}>Delete</Text>
             </Pressable>
           </View>
-        </View>
-      )}
+        );
+      })}
     </View>
   );
 }
@@ -133,6 +111,4 @@ const s = StyleSheet.create({
   linkBtn: { paddingHorizontal: 8, paddingVertical: 4 },
   link: { color: C.pink, fontWeight: '700' },
   danger: { color: C.danger, fontWeight: '700' },
-  edit: { marginTop: 10, backgroundColor: '#F7F8FC', borderRadius: 16, padding: 12 },
-  input: { backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 8, marginTop: 4, marginBottom: 8, color: C.ink },
 });

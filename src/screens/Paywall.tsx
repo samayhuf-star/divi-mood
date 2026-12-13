@@ -16,16 +16,18 @@ import {
   type StoreProduct,
 } from '../purchases';
 import {
+  trackPaywallDismissed,
   trackPaywallShown,
   trackPurchaseCompleted,
   trackPurchaseRestored,
   trackPurchaseStarted,
   type PaywallPlacement,
 } from '../analytics';
+import { PAYWALL_CLOSE_LABEL, PAYWALL_CLOSE_MIN_TOUCH_PT } from '../engine/paywallClose';
 
 /** Apple-required auto-renewing subscription disclosure (subscriptions only). */
 export const SUBSCRIPTION_DISCLOSURE =
-  'Subscriptions include a 7-day free trial when offered in your region. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Subscriptions renew automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
+  'Subscriptions include a 7-day free trial when offered in your region. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
 
 const BENEFITS = [
   'Advanced insights and estimate meter',
@@ -118,6 +120,11 @@ export default function Paywall({
     return () => { alive = false; };
   }, [visible, query, placement]);
 
+  const dismiss = () => {
+    trackPaywallDismissed(placement);
+    onClose();
+  };
+
   const buy = async (pkg: StoreProduct) => {
     setBusy(true);
     trackPurchaseStarted(pkg.id);
@@ -148,6 +155,17 @@ export default function Paywall({
   const body = (
     <LinearGradient colors={['#E4EEF8', '#F4F7FB', '#F6F1FA']} style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+        <View style={s.header}>
+          <Pressable
+            onPress={dismiss}
+            accessibilityRole="button"
+            accessibilityLabel={PAYWALL_CLOSE_LABEL}
+            hitSlop={12}
+            style={s.closeX}
+          >
+            <Text style={s.closeXGlyph}>×</Text>
+          </Pressable>
+        </View>
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Mood Pro</Text>
@@ -192,7 +210,7 @@ export default function Paywall({
           </Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} accessibilityLabel="Terms of Use"><Text style={s.link}>Terms of Use</Text></Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} accessibilityLabel="Privacy Policy"><Text style={s.link}>Privacy Policy</Text></Pressable>
-          <Pressable onPress={onClose} style={s.close} accessibilityLabel="Close paywall"><Text style={s.closeTxt}>Not now</Text></Pressable>
+          <Pressable onPress={onClose} style={s.close} accessibilityLabel="Continue without Pro"><Text style={s.closeTxt}>Not now</Text></Pressable>
         </ScrollView>
       </SafeAreaView>
     </LinearGradient>
@@ -201,14 +219,26 @@ export default function Paywall({
   if (asScreen) return visible ? body : null;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={dismiss}>
       {body}
     </Modal>
   );
 }
 
+const closeSize = PAYWALL_CLOSE_MIN_TOUCH_PT;
+
 const s = StyleSheet.create({
-  scroll: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, alignItems: 'center' },
+  header: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12, paddingTop: 4 },
+  closeX: {
+    minWidth: closeSize,
+    minHeight: closeSize,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: closeSize / 2,
+    backgroundColor: 'rgba(255,255,255,0.85)',
+  },
+  closeXGlyph: { fontSize: 28, lineHeight: 30, color: C.ink, fontWeight: '400' },
+  scroll: { paddingHorizontal: 22, paddingTop: 0, paddingBottom: 28, alignItems: 'center' },
   h: { ...serif, fontSize: 36, color: C.ink, marginTop: 4 },
   sub: { color: C.sub, textAlign: 'center', marginTop: 6, lineHeight: 20, paddingHorizontal: 8 },
   card: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 22, padding: 16, marginTop: 16 },

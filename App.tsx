@@ -172,6 +172,7 @@ function Root() {
 
   const dismissPostOnboardingPaywall = () => {
     markPostOnboardingPaywallSeen();
+    setTab('home');
   };
 
   const header = { tipsOn, onTips: () => setTipsOpen(true), onInvite: () => setTab('partner') };

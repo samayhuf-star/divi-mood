@@ -58,6 +58,10 @@ export function trackPaywallShown(placement: PaywallPlacement): void {
   void log('paywall_shown', { placement });
 }
 
+export function trackPaywallDismissed(placement: PaywallPlacement): void {
+  void log('paywall_dismissed', { placement });
+}
+
 export function trackPurchaseStarted(productId: string): void {
   void log('purchase_started', { product_id: productId });
 }
