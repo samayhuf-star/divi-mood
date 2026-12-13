@@ -13,7 +13,6 @@ import { C, serif } from '../theme';
 import { fmt, parse, todayStr, type DateStr } from '../engine/cycle';
 import {
   applyGlobalPeriodDays,
-  bleedDaysFromFlows,
   draftChanged,
   effectiveTypicalLength,
   togglePeriodEditDay,
