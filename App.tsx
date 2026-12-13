@@ -73,6 +73,7 @@ function Root() {
 
   useEffect(() => {
     initPurchases();
+    const prefetchFrame = requestAnimationFrame(() => { void import('./src/purchases').then((m) => m.prefetchProducts()); });
     initOneSignal();
     initAnalytics();
     initAds();
@@ -82,7 +83,11 @@ function Root() {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
     }
-    return onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
+    const offEntitlement = onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
+    return () => {
+      cancelAnimationFrame(prefetchFrame);
+      offEntitlement();
+    };
   }, []);
 
   useEffect(() => {

@@ -54,8 +54,11 @@ export function trackOnboardingComplete(): void {
   void log('onboarding_complete');
 }
 
-export function trackPaywallShown(placement: PaywallPlacement): void {
-  void log('paywall_shown', { placement });
+export function trackPaywallShown(placement: PaywallPlacement, loadMs?: number): void {
+  void log('paywall_shown', {
+    placement,
+    ...(loadMs !== undefined ? { load_ms: Math.round(loadMs) } : {}),
+  });
 }
 
 export function trackPaywallDismissed(placement: PaywallPlacement): void {

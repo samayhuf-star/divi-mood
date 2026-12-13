@@ -4,11 +4,17 @@ import {
   PRODUCT_LIFETIME,
   PRO_SUBSCRIPTION_IDS,
   hasProEntitlement,
-  isLifetimeProduct,
   isSubscriptionProductId,
   personSlots,
   sortProProducts,
 } from './engine/entitlement';
+import { fallbackPaywallPlans, mapRawStoreProduct, mergePaywallPlans } from './engine/paywallProducts';
+import {
+  getPaywallPlansSync,
+  persistPaywallPlans,
+  startProductCacheHydrate,
+  subscribePaywallPlans,
+} from './purchasesCache';
 
 export {
   PRODUCT_ANNUAL,
@@ -20,14 +26,7 @@ export {
   SUGGESTED_PRICES,
 } from './engine/entitlement';
 
-export interface StoreProduct {
-  id: string;
-  title: string;
-  description: string;
-  displayPrice: string;
-  annual: boolean;
-  lifetime: boolean;
-}
+export type StoreProduct = import('./engine/paywallProducts').PaywallPlan;
 
 type PurchaseLike = { productId?: string | null; id?: string | null };
 type EntitlementListener = (premium: boolean, slots: number) => void;
@@ -98,8 +97,31 @@ async function ensureConnected(): Promise<boolean> {
 
 export function initPurchases(): boolean {
   if (Platform.OS === 'web') return false;
+  startProductCacheHydrate();
   void ensureConnected();
+  void prefetchProducts();
   return true;
+}
+
+export { getPaywallPlansSync, subscribePaywallPlans };
+
+let prefetchInflight: Promise<void> | null = null;
+
+/** Background StoreKit product fetch; updates cache when done. */
+export function prefetchProducts(): Promise<void> {
+  if (Platform.OS === 'web') return Promise.resolve();
+  if (prefetchInflight) return prefetchInflight;
+  prefetchInflight = (async () => {
+    try {
+      const { packages } = await loadPackages();
+      if (packages.length) {
+        const base = getPaywallPlansSync().plans;
+        const merged = mergePaywallPlans(base, packages);
+        await persistPaywallPlans(merged);
+      }
+    } catch { /* keep fallback/cache */ }
+  })().finally(() => { prefetchInflight = null; });
+  return prefetchInflight;
 }
 
 function productIdsFromPurchases(purchases: PurchaseLike[]): string[] {
@@ -156,17 +178,6 @@ export async function openCustomerCenter(): Promise<void> {
   return openManageSubscriptions();
 }
 
-function mapProduct(p: { id: string; title: string; description: string; displayPrice: string }): StoreProduct {
-  return {
-    id: p.id,
-    title: p.title,
-    description: p.description,
-    displayPrice: p.displayPrice,
-    annual: p.id === PRODUCT_ANNUAL,
-    lifetime: isLifetimeProduct(p.id),
-  };
-}
-
 export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavailable: boolean }> {
   if (Platform.OS === 'web') return { packages: [], unavailable: true };
   if (!(await ensureConnected())) return { packages: [], unavailable: true };
@@ -177,7 +188,7 @@ export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavai
       iap.fetchProducts({ skus: [PRODUCT_LIFETIME], type: 'in-app' }),
     ]);
     const combined = [...(subs ?? []), ...(inApp ?? [])].map((p) =>
-      mapProduct(p as { id: string; title: string; description: string; displayPrice: string }),
+      mapRawStoreProduct(p as { id: string; title: string; description: string; displayPrice: string; currency?: string }),
     );
     const list = sortProProducts(combined);
     return { packages: list, unavailable: list.length === 0 };
@@ -188,7 +199,10 @@ export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavai
 
 export async function buyProduct(productId: string): Promise<boolean> {
   if (Platform.OS === 'web') return false;
-  if (!(await ensureConnected())) return false;
+  if (!(await ensureConnected())) {
+    await prefetchProducts();
+    if (!(await ensureConnected())) return false;
+  }
   const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
   try {
     const iap = await loadIap();
