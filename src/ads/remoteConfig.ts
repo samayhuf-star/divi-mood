@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { TestIds } from 'react-native-google-mobile-ads';
 import { DEFAULT_AD_CAPS, type AdCaps } from '../engine/adGate';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ADMOB = require('../../admob.config.js') as Record<string, string>;
@@ -59,8 +60,20 @@ function platform(): 'ios' | 'android' {
   return Platform.OS === 'android' ? 'android' : 'ios';
 }
 
+const GOOGLE_TEST_UNIT: Record<AdFormat, string> = {
+  banner: TestIds.ADAPTIVE_BANNER || TestIds.BANNER,
+  interstitial: TestIds.INTERSTITIAL,
+  rewarded: TestIds.REWARDED,
+  native: TestIds.NATIVE,
+  app_open: TestIds.APP_OPEN,
+};
+
 /** Ad unit ID for a format on the current platform (remote override, else code default). */
 export function adUnitId(format: AdFormat): string {
+  if (typeof __DEV__ !== 'undefined' && __DEV__ && Platform.OS !== 'web') {
+    const test = GOOGLE_TEST_UNIT[format];
+    if (test) return test;
+  }
   const fallback = defaultUnit(platform(), format);
   const remote = overrides[unitKey(platform(), format)]?.trim();
   return remote && UNIT_RE.test(remote) ? remote : fallback;

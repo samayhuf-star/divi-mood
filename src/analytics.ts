@@ -44,12 +44,22 @@ export function trackOnboardingStart(): void {
   void log('onboarding_start');
 }
 
+/** Firebase event name `onboarding_step_N` where N is 1-based. */
+export function trackOnboardingStep(stepIndex: number): void {
+  const n = Math.max(1, Math.min(99, Math.round(stepIndex)));
+  void log(`onboarding_step_${n}`);
+}
+
 export function trackOnboardingComplete(): void {
   void log('onboarding_complete');
 }
 
 export function trackPaywallShown(placement: PaywallPlacement): void {
   void log('paywall_shown', { placement });
+}
+
+export function trackPaywallDismissed(placement: PaywallPlacement): void {
+  void log('paywall_dismissed', { placement });
 }
 
 export function trackPurchaseStarted(productId: string): void {

@@ -3,7 +3,9 @@
  * and any OneSignal push campaigns do not stack into spam.
  */
 
+/** Up to three helpful cycle/mood nudges per day (typically two–three). */
 export const MAX_HELPFUL_NOTIFICATIONS_PER_DAY = 3;
+export const TARGET_HELPFUL_NOTIFICATIONS_PER_DAY = 2;
 
 /** Kinds that count toward the daily helpful cap (period / fertile / mood check-in). */
 export const HELPFUL_KINDS = ['periodExpected', 'periodStart', 'fertile', 'dailyLog', 'mood'] as const;

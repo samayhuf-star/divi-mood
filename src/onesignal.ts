@@ -47,7 +47,9 @@ export function syncOneSignalReminderTags(prefs: {
       reminder_mood: prefs.dailyMood ? '1' : '0',
       // Signal that helpful reminders are delivered locally — avoid duplicate remote campaigns.
       local_helpful_reminders: '1',
+      /** Local + journey caps align on 2–3 genuinely helpful pushes per day. */
       max_helpful_per_day: '3',
+      min_helpful_per_day: '2',
     });
   } catch { /* best-effort */ }
 }

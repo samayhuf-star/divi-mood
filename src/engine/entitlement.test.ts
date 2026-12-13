@@ -2,11 +2,14 @@ import {
   FREE_PERSON_SLOTS,
   PAYWALL_AFTER_CYCLES,
   PRODUCT_ANNUAL,
+  PRODUCT_LIFETIME,
   PRODUCT_MONTHLY,
+  PRODUCT_WEEKLY,
   PRO_PERSON_SLOTS,
   canUseProFeature,
   hasProEntitlement,
   isAnnualProduct,
+  isLifetimeProduct,
   isProProductId,
   personSlots,
   shouldShowCycleMilestonePaywall,
@@ -15,12 +18,15 @@ import {
 } from './entitlement';
 
 describe('pro product ids', () => {
-  it('recognizes annual and monthly StoreKit product ids', () => {
+  it('recognizes all Divi Mood Pro StoreKit product ids', () => {
     expect(isProProductId(PRODUCT_ANNUAL)).toBe(true);
     expect(isProProductId(PRODUCT_MONTHLY)).toBe(true);
+    expect(isProProductId(PRODUCT_WEEKLY)).toBe(true);
+    expect(isProProductId(PRODUCT_LIFETIME)).toBe(true);
     expect(isProProductId('com.other.product')).toBe(false);
     expect(isAnnualProduct(PRODUCT_ANNUAL)).toBe(true);
     expect(isAnnualProduct(PRODUCT_MONTHLY)).toBe(false);
+    expect(isLifetimeProduct(PRODUCT_LIFETIME)).toBe(true);
   });
 });
 
@@ -29,9 +35,11 @@ describe('hasProEntitlement', () => {
     expect(hasProEntitlement([])).toBe(false);
   });
 
-  it('is true when annual or monthly is active', () => {
+  it('is true when any Pro sku is active', () => {
     expect(hasProEntitlement([PRODUCT_ANNUAL])).toBe(true);
     expect(hasProEntitlement([PRODUCT_MONTHLY])).toBe(true);
+    expect(hasProEntitlement([PRODUCT_WEEKLY])).toBe(true);
+    expect(hasProEntitlement([PRODUCT_LIFETIME])).toBe(true);
     expect(hasProEntitlement(['noise', PRODUCT_MONTHLY])).toBe(true);
   });
 
@@ -64,9 +72,19 @@ describe('canUseProFeature', () => {
 });
 
 describe('sortProProducts', () => {
-  it('puts annual ahead of monthly', () => {
-    const sorted = sortProProducts([{ id: PRODUCT_MONTHLY }, { id: PRODUCT_ANNUAL }]);
-    expect(sorted.map((p) => p.id)).toEqual([PRODUCT_ANNUAL, PRODUCT_MONTHLY]);
+  it('puts annual ahead of monthly, weekly, then lifetime', () => {
+    const sorted = sortProProducts([
+      { id: PRODUCT_LIFETIME },
+      { id: PRODUCT_WEEKLY },
+      { id: PRODUCT_MONTHLY },
+      { id: PRODUCT_ANNUAL },
+    ]);
+    expect(sorted.map((p) => p.id)).toEqual([
+      PRODUCT_ANNUAL,
+      PRODUCT_MONTHLY,
+      PRODUCT_WEEKLY,
+      PRODUCT_LIFETIME,
+    ]);
   });
 });
 

@@ -1,6 +1,33 @@
-// What the onboarding screen is allowed to show. Pure, so tests can lock the redesigned flow.
+// Onboarding screens and version gate. Pure helpers so tests lock the live flow.
 
-export const PASTEL_ONBOARDING_VERSION = 2;
+/** Bump when the intro / setup flow changes — returning users below this see it again. */
+export const ONBOARDING_VERSION = 3;
+
+/** @deprecated Use ONBOARDING_VERSION */
+export const PASTEL_ONBOARDING_VERSION = ONBOARDING_VERSION;
+
+export const ONBOARDING_STEP_COUNT = 10;
+
+export type OnboardingStepKind =
+  | 'welcome'
+  | 'who'
+  | 'lastPeriod'
+  | 'cycleLength'
+  | 'periodLength'
+  | 'moodGoals'
+  | 'partnerTips'
+  | 'valueProps'
+  | 'notifications'
+  | 'finish';
+
+export interface OnboardingStepMeta {
+  /** 1-based step index for analytics (`onboarding_step_N`). */
+  index: number;
+  kind: OnboardingStepKind;
+  title: string;
+  body: string;
+  cta: string;
+}
 
 export interface OnboardingSlide {
   id: 'meet' | 'moods' | 'cycle';
@@ -9,7 +36,7 @@ export interface OnboardingSlide {
   cta: string;
 }
 
-/** The only intro screens. Legacy slide titles must not come back. */
+/** Legacy three-slide copy kept for regression tests only. */
 export const PASTEL_SLIDES: OnboardingSlide[] = [
   {
     id: 'meet',
@@ -38,34 +65,110 @@ export const RETIRED_ONBOARDING_TITLES = [
   'Share it, privately',
 ];
 
+export const MOOD_GOAL_OPTIONS = [
+  { id: 'daily', label: 'Log mood daily', body: 'Quick check-ins with Divi the penguin.' },
+  { id: 'patterns', label: 'Spot cycle patterns', body: 'See how mood and flow line up over time.' },
+  { id: 'partner', label: 'Support someone I love', body: 'Gentle heads-ups and message ideas.' },
+  { id: 'calm', label: 'Fewer surprises', body: 'Soft period and fertile-window reminders.' },
+] as const;
+
+export type MoodGoalId = (typeof MOOD_GOAL_OPTIONS)[number]['id'];
+
+const STEPS: Omit<OnboardingStepMeta, 'index'>[] = [
+  {
+    kind: 'welcome',
+    title: 'Meet Divi',
+    body: 'A warm period and mood tracker that stays on your phone. General estimates — not medical advice.',
+    cta: 'Get started',
+  },
+  {
+    kind: 'who',
+    title: 'Who is this for?',
+    body: 'Start with one person. You can add more later — each gets their own penguin.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'lastPeriod',
+    title: 'Last period start',
+    body: 'Pick the most recent day bleeding started. Rough guesses are fine.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'cycleLength',
+    title: 'Cycle length',
+    body: 'How many days from one period start to the next? Most cycles are about 28 days.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'periodLength',
+    title: 'Period length',
+    body: 'How many days do you usually bleed? Divi uses this for gentle estimates.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'moodGoals',
+    title: 'What do you want from Divi?',
+    body: 'Pick one or more — you can change this anytime.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'partnerTips',
+    title: 'Partner tips, when you want them',
+    body: 'Divi suggests kind messages for today’s cycle phase. Tap to send or copy — nothing is posted for you.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'valueProps',
+    title: 'Free stays useful',
+    body: 'Log periods, moods, and journal notes for free. Divi Mood Pro adds deeper insights, themes, export, and more people.',
+    cta: 'Continue',
+  },
+  {
+    kind: 'notifications',
+    title: 'Helpful nudges',
+    body: 'Allow notifications for up to three gentle reminders a day — period heads-up, fertile window, and a mood check-in. You control each toggle in Settings.',
+    cta: 'Turn on notifications',
+  },
+  {
+    kind: 'finish',
+    title: 'You are all set',
+    body: 'Next, choose Divi Mood Pro if you want the extras — or continue with the free app.',
+    cta: 'See plans',
+  },
+];
+
 export function shouldShowPastelOnboarding(data: { onboardingVersion?: number }): boolean {
-  return (data.onboardingVersion ?? 0) < PASTEL_ONBOARDING_VERSION;
+  return (data.onboardingVersion ?? 0) < ONBOARDING_VERSION;
 }
 
-/** Marks the new intro done. Profiles, moods, and cycle logs stay as they are. */
+/** @deprecated alias */
+export function shouldShowOnboarding(data: { onboardingVersion?: number }): boolean {
+  return shouldShowPastelOnboarding(data);
+}
+
 export function markPastelOnboarding<T extends { onboardingVersion?: number; profiles?: unknown; moods?: unknown; flows?: unknown }>(data: T): T {
-  return { ...data, onboardingVersion: PASTEL_ONBOARDING_VERSION };
+  return { ...data, onboardingVersion: ONBOARDING_VERSION };
 }
 
-export type OnboardingKind = 'slide' | 'who' | 'setup' | 'plus';
+export function onboardingStepMeta(step: number): OnboardingStepMeta {
+  const clamped = Math.min(Math.max(step, 0), STEPS.length - 1);
+  return { index: clamped + 1, ...STEPS[clamped] };
+}
 
-/** The screen for a step. Existing people only see the three pastel slides. */
-export function onboardingView(step: number, introOnly: boolean): { kind: OnboardingKind; title: string; body: string; cta: string } {
-  const slide = PASTEL_SLIDES[Math.min(Math.max(step, 0), PASTEL_SLIDES.length - 1)];
-  if (introOnly || step < PASTEL_SLIDES.length) {
+/** @deprecated Legacy helper — maps step to kind for older tests. */
+export type OnboardingKind = OnboardingStepKind | 'slide' | 'setup' | 'plus';
+
+export function onboardingView(step: number, introOnly: boolean): {
+  kind: OnboardingKind;
+  title: string;
+  body: string;
+  cta: string;
+} {
+  if (introOnly) {
+    const slide = PASTEL_SLIDES[Math.min(Math.max(step, 0), PASTEL_SLIDES.length - 1)];
     const current = PASTEL_SLIDES[step] ?? slide;
     return { kind: 'slide', title: current.title, body: current.body, cta: current.cta };
   }
-  if (step === PASTEL_SLIDES.length) {
-    return { kind: 'who', title: 'Who is this for?', body: 'Start with one person. You can add more later, each with their own penguin.', cta: 'Continue' };
-  }
-  if (step === PASTEL_SLIDES.length + 1) {
-    return { kind: 'setup', title: 'Set up your cycle', body: 'Rough answers are fine. Divi settles in as you log real days.', cta: 'Continue' };
-  }
-  return {
-    kind: 'plus',
-    title: 'What you get',
-    body: 'The basics stay free. Divi Plus is an optional trial. General estimates, not medical advice.',
-    cta: 'Continue with free version',
-  };
+  const meta = onboardingStepMeta(step);
+  return { kind: meta.kind, title: meta.title, body: meta.body, cta: meta.cta };
 }
