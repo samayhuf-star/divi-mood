@@ -16,13 +16,15 @@
         "NSFaceIDUsageDescription": "Divi Mood uses Face ID to unlock the app when you turn on app lock.",
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "NSLocationWhenInUseUsageDescription": "Divi Mood does not use your location. This notice is included because the advertising SDK in the app can access location if you allow it.",
+        "NSMicrophoneUsageDescription": "Divi Mood does not record audio. This notice is included because an included audio module references the microphone."
       },
       "entitlements": {
         "aps-environment": "production"
       },
       "privacyManifests": {
-        "NSPrivacyTracking": false,
+        "NSPrivacyTracking": true,
         "NSPrivacyCollectedDataTypes": [],
         "NSPrivacyAccessedAPITypes": [
           {
@@ -37,6 +39,10 @@
               "C617.1"
             ]
           }
+        ],
+        "NSPrivacyTrackingDomains": [
+          "googleads.g.doubleclick.net",
+          "pagead2.googlesyndication.com"
         ]
       }
     },
