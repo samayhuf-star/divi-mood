@@ -1,18 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Penguin from '../components/Penguin';
 import { C, cardShadow, serif } from '../theme';
 import {
-  PRODUCT_ANNUAL,
-  PRODUCT_LIFETIME,
-  PRODUCT_MONTHLY,
-  PRODUCT_WEEKLY,
-  SUGGESTED_PRICES,
   buyProduct,
-  loadPackages,
+  getPaywallPlansSync,
+  prefetchProducts,
   restorePurchases,
+  subscribePaywallPlans,
   type StoreProduct,
 } from '../purchases';
 import {
@@ -37,41 +34,6 @@ const BENEFITS = [
   'Up to five people',
 ];
 
-const FALLBACK: StoreProduct[] = [
-  {
-    id: PRODUCT_ANNUAL,
-    title: 'Divi Mood Pro Annual',
-    description: 'Best value · 7-day free trial',
-    displayPrice: SUGGESTED_PRICES[PRODUCT_ANNUAL].display,
-    annual: true,
-    lifetime: false,
-  },
-  {
-    id: PRODUCT_MONTHLY,
-    title: 'Divi Mood Pro Monthly',
-    description: '7-day free trial, then monthly',
-    displayPrice: SUGGESTED_PRICES[PRODUCT_MONTHLY].display,
-    annual: false,
-    lifetime: false,
-  },
-  {
-    id: PRODUCT_WEEKLY,
-    title: 'Divi Mood Pro Weekly',
-    description: '7-day free trial, then weekly',
-    displayPrice: SUGGESTED_PRICES[PRODUCT_WEEKLY].display,
-    annual: false,
-    lifetime: false,
-  },
-  {
-    id: PRODUCT_LIFETIME,
-    title: 'Divi Mood Pro Lifetime',
-    description: 'Pay once, keep Pro forever',
-    displayPrice: SUGGESTED_PRICES[PRODUCT_LIFETIME].display,
-    annual: false,
-    lifetime: true,
-  },
-];
-
 export default function Paywall({
   visible, onClose, onChanged, placement = 'unknown', asScreen = false,
 }: {
@@ -81,44 +43,35 @@ export default function Paywall({
   placement?: PaywallPlacement;
   asScreen?: boolean;
 }) {
-  const [packages, setPackages] = useState<StoreProduct[]>([]);
-  const [unavailable, setUnavailable] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [packages, setPackages] = useState<StoreProduct[]>(() => getPaywallPlansSync().plans);
+  const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [note, setNote] = useState('');
-  const [seen, setSeen] = useState(false);
-  const [query, setQuery] = useState(0);
+  const mountAt = useRef(0);
+  const shownLogged = useRef(false);
   const { height } = useWindowDimensions();
   const peng = height < 700 ? 108 : 148;
 
-  if (visible && !seen) {
-    setSeen(true);
-    setQuery((q) => q + 1);
-    setLoading(true);
-    setNote('');
-    setPackages([]);
-    setUnavailable(false);
-  } else if (!visible && seen) {
-    setSeen(false);
-  }
-
   useEffect(() => {
-    if (!visible || query === 0) return;
-    trackPaywallShown(placement);
-    let alive = true;
-    loadPackages().then((r) => {
-      if (!alive) return;
-      setPackages(r.packages.length ? r.packages : FALLBACK);
-      setUnavailable(r.unavailable && r.packages.length === 0);
-      setLoading(false);
-    }).catch(() => {
-      if (!alive) return;
-      setPackages(FALLBACK);
-      setUnavailable(true);
-      setLoading(false);
+    if (!visible) {
+      shownLogged.current = false;
+      return;
+    }
+    mountAt.current = Date.now();
+    setPackages(getPaywallPlansSync().plans);
+    setNote('');
+    void prefetchProducts();
+    return subscribePaywallPlans((plans) => {
+      setPackages(plans);
     });
-    return () => { alive = false; };
-  }, [visible, query, placement]);
+  }, [visible]);
+
+  useLayoutEffect(() => {
+    if (!visible || shownLogged.current || packages.length === 0) return;
+    const loadMs = Math.max(0, Date.now() - (mountAt.current || Date.now()));
+    trackPaywallShown(placement, loadMs);
+    shownLogged.current = true;
+  }, [visible, packages, placement]);
 
   const dismiss = () => {
     trackPaywallDismissed(placement);
@@ -126,23 +79,25 @@ export default function Paywall({
   };
 
   const buy = async (pkg: StoreProduct) => {
-    setBusy(true);
+    setBuyingId(pkg.id);
+    setNote('');
     trackPurchaseStarted(pkg.id);
     const ok = await buyProduct(pkg.id);
-    setBusy(false);
+    setBuyingId(null);
     if (ok) {
       trackPurchaseCompleted(pkg.id);
       await onChanged();
       onClose();
     } else {
+      void prefetchProducts();
       setNote('The store did not finish that purchase. You can try again, or restore.');
     }
   };
 
   const restore = async () => {
-    setBusy(true);
+    setRestoring(true);
     const ok = await restorePurchases();
-    setBusy(false);
+    setRestoring(false);
     if (ok) {
       trackPurchaseRestored();
       await onChanged();
@@ -177,36 +132,35 @@ export default function Paywall({
             <Text style={s.fine}>{SUBSCRIPTION_DISCLOSURE}</Text>
           </View>
 
-          {loading && <ActivityIndicator color={C.pink} style={{ marginTop: 18 }} />}
-          {!loading && packages.map((pkg) => (
-            <Pressable
-              key={pkg.id}
-              disabled={busy}
-              onPress={() => buy(pkg)}
-              style={[s.plan, cardShadow, pkg.annual && s.planOn]}
-              accessibilityLabel={`Start ${pkg.title}`}
-            >
-              <View style={{ flex: 1 }}>
-                {pkg.annual && <Text style={s.badge}>Best value · 7-day free trial</Text>}
-                {pkg.lifetime && <Text style={s.badge}>One-time purchase</Text>}
-                {!pkg.annual && !pkg.lifetime && <Text style={s.badge}>7-day free trial</Text>}
-                <Text style={s.planTitle} numberOfLines={2}>{pkg.title}</Text>
-                <Text style={s.planSub} numberOfLines={2}>{pkg.description}</Text>
-              </View>
-              <Text style={s.price}>{pkg.displayPrice}</Text>
-            </Pressable>
-          ))}
-          {!loading && unavailable && (
-            <View style={[s.card, { backgroundColor: '#F8F1E4' }]}>
-              <Text style={s.item}>
-                Live App Store prices appear once products exist in group Divi Mood Pro. Suggested: Weekly {SUGGESTED_PRICES[PRODUCT_WEEKLY].display}, Monthly {SUGGESTED_PRICES[PRODUCT_MONTHLY].display}, Annual {SUGGESTED_PRICES[PRODUCT_ANNUAL].display}, Lifetime {SUGGESTED_PRICES[PRODUCT_LIFETIME].display}.
-              </Text>
-            </View>
-          )}
+          {packages.map((pkg) => {
+            const buying = buyingId === pkg.id;
+            return (
+              <Pressable
+                key={pkg.id}
+                disabled={!!buyingId}
+                onPress={() => buy(pkg)}
+                style={[s.plan, cardShadow, pkg.annual && s.planOn]}
+                accessibilityLabel={`Start ${pkg.title}`}
+              >
+                <View style={{ flex: 1 }}>
+                  {pkg.annual && <Text style={s.badge}>Best value · 7-day free trial</Text>}
+                  {pkg.lifetime && <Text style={s.badge}>One-time purchase</Text>}
+                  {!pkg.annual && !pkg.lifetime && <Text style={s.badge}>7-day free trial</Text>}
+                  <Text style={s.planTitle} numberOfLines={2}>{pkg.title}</Text>
+                  <Text style={s.planSub} numberOfLines={2}>{pkg.description}</Text>
+                </View>
+                {buying ? (
+                  <ActivityIndicator color={C.pink} accessibilityLabel="Processing purchase" />
+                ) : (
+                  <Text style={s.price}>{pkg.displayPrice}</Text>
+                )}
+              </Pressable>
+            );
+          })}
           {!!note && <Text style={s.note}>{note}</Text>}
 
-          <Pressable onPress={restore} disabled={busy} accessibilityLabel="Restore Purchases" style={s.restore}>
-            <Text style={s.restoreTxt}>Restore Purchases</Text>
+          <Pressable onPress={restore} disabled={restoring || !!buyingId} accessibilityLabel="Restore Purchases" style={s.restore}>
+            {restoring ? <ActivityIndicator color="#fff" /> : <Text style={s.restoreTxt}>Restore Purchases</Text>}
           </Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} accessibilityLabel="Terms of Use"><Text style={s.link}>Terms of Use</Text></Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} accessibilityLabel="Privacy Policy"><Text style={s.link}>Privacy Policy</Text></Pressable>
@@ -244,14 +198,14 @@ const s = StyleSheet.create({
   card: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 22, padding: 16, marginTop: 16 },
   item: { color: C.ink, fontSize: 15, lineHeight: 22 },
   fine: { color: C.sub, fontSize: 12, marginTop: 12, lineHeight: 17 },
-  plan: { alignSelf: 'stretch', marginTop: 10, backgroundColor: '#fff', borderRadius: 20, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: 'transparent' },
+  plan: { alignSelf: 'stretch', marginTop: 10, backgroundColor: '#fff', borderRadius: 20, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: 'transparent', minHeight: 72 },
   planOn: { borderColor: '#8EAAE8', backgroundColor: '#F4F7FF' },
   badge: { color: C.pink, fontSize: 11, fontWeight: '800', letterSpacing: 0.3, marginBottom: 4 },
   planTitle: { color: C.ink, fontWeight: '800', fontSize: 16 },
   planSub: { color: C.sub, fontSize: 12, marginTop: 2 },
-  price: { color: C.ink, fontWeight: '800', fontSize: 16 },
+  price: { color: C.ink, fontWeight: '800', fontSize: 16, minWidth: 72, textAlign: 'right' },
   note: { color: '#8E4A5C', marginTop: 12, textAlign: 'center' },
-  restore: { marginTop: 18, alignSelf: 'stretch', backgroundColor: C.solid, borderRadius: 24, paddingVertical: 15, alignItems: 'center' },
+  restore: { marginTop: 18, alignSelf: 'stretch', backgroundColor: C.solid, borderRadius: 24, paddingVertical: 15, alignItems: 'center', minHeight: 48, justifyContent: 'center' },
   restoreTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
   link: { color: C.pink, fontWeight: '700', fontSize: 15, marginTop: 12 },
   close: { marginTop: 8, paddingVertical: 8 },
