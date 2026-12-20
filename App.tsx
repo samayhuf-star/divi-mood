@@ -20,7 +20,8 @@ import { CalendarIcon, GearIcon, HomeIcon, JournalIcon, PeopleIcon } from './src
 import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodAlerts } from './src/notifications';
 import { todayStr } from './src/engine/cycle';
 import { appRoute } from './src/engine/gate';
-import { shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
+import { PRO_PERSON_SLOTS, shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
+import { ANDROID_FREE_WITH_ADS } from './src/androidFree';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
@@ -57,10 +58,13 @@ function Root() {
   const [tipsOn, setTipsOn] = useTipSetting();
   const [adding, setAdding] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [slots, setSlots] = useState(Platform.OS === 'web' ? 99 : 1);
+  const [slots, setSlots] = useState(Platform.OS === 'web' ? 99 : ANDROID_FREE_WITH_ADS ? PRO_PERSON_SLOTS : 1);
   const [tab, setTab] = useState<Tab>('home');
+  // premium = real store entitlement (iOS). It drives ad gating, so it stays false on Android.
   const [premium, setPremium] = useState(Platform.OS === 'web');
-  const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web');
+  // hasAllFeatures = feature gating. Always true on Android (free with ads); same as premium elsewhere.
+  const hasAllFeatures = ANDROID_FREE_WITH_ADS || premium;
+  const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web' || ANDROID_FREE_WITH_ADS);
   const [paywall, setPaywall] = useState(false);
   const [paywallPlacement, setPaywallPlacement] = useState<PaywallPlacement>('unknown');
   const [paywallPrefs, setPaywallPrefs] = useState(getPaywallPrefs());
@@ -72,14 +76,15 @@ function Root() {
   const onboardingTracked = useRef(false);
 
   useEffect(() => {
-    initPurchases();
-    const prefetchFrame = requestAnimationFrame(() => { void import('./src/purchases').then((m) => m.prefetchProducts()); });
+    // Android is free with ads: no purchases / IAP initialisation at all.
+    if (!ANDROID_FREE_WITH_ADS) initPurchases();
+    const prefetchFrame = requestAnimationFrame(() => { if (!ANDROID_FREE_WITH_ADS) void import('./src/purchases').then((m) => m.prefetchProducts()); });
     initOneSignal();
     initAnalytics();
     initAds();
     loadAdRemoteConfig();
     void loadAdSessionState();
-    if (Platform.OS !== 'web') {
+    if (Platform.OS !== 'web' && !ANDROID_FREE_WITH_ADS) {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
     }
@@ -146,9 +151,9 @@ function Root() {
   }, [ready, onboarded, profiles, activeId]);
 
   useEffect(() => {
-    if (!ready || !onboarded || premium || !paywallPrefsReady) return;
+    if (!ready || !onboarded || hasAllFeatures || !paywallPrefsReady) return;
     if (shouldShowCycleMilestonePaywall({
-      entitled: premium,
+      entitled: hasAllFeatures,
       cycleCount: periodStarts.length,
       cyclePaywallShown: paywallPrefs.cycleMilestoneShown,
     })) {
@@ -156,7 +161,7 @@ function Root() {
       setPaywallPlacement('cycle_milestone');
       setPaywall(true);
     }
-  }, [ready, onboarded, premium, periodStarts.length, paywallPrefs.cycleMilestoneShown, paywallPrefsReady]);
+  }, [ready, onboarded, hasAllFeatures, periodStarts.length, paywallPrefs.cycleMilestoneShown, paywallPrefsReady]);
 
   const refreshPurchases = async () => {
     if (Platform.OS === 'web') { setPremium(true); setSlots(99); return; }
@@ -164,11 +169,12 @@ function Root() {
     setSlots(await getSlots());
   };
   const unlock = (placement: PaywallPlacement = 'pro_feature') => {
+    if (ANDROID_FREE_WITH_ADS) return; // no paywall on Android
     setPaywallPlacement(placement);
     setPaywall(true);
   };
   const addPerson = async () => {
-    const n = Platform.OS === 'web' ? 99 : await getSlots();
+    const n = Platform.OS === 'web' ? 99 : ANDROID_FREE_WITH_ADS ? PRO_PERSON_SLOTS : await getSlots();
     setSlots(n);
     if (profiles.length >= n) { unlock('pro_feature'); return; }
     setAdding(true);
@@ -187,7 +193,7 @@ function Root() {
     onboardingVersion,
     onboarded,
     hasProfile: profiles.length > 0,
-    entitled: premium,
+    entitled: hasAllFeatures,
     paywallSeenAfterOnboarding: paywallPrefs.seenAfterOnboarding,
   });
 
@@ -291,10 +297,10 @@ function Root() {
       </View>
     );
   } else if (tab === 'home') body = <Home {...header} onCalendar={() => setTab('calendar')} onMood={() => setMoodOpen(true)} />;
-  else if (tab === 'calendar') body = <Cycle {...header} premium={premium} onUnlock={() => unlock('pro_feature')} />;
+  else if (tab === 'calendar') body = <Cycle {...header} premium={hasAllFeatures} onUnlock={() => unlock('pro_feature')} />;
   else if (tab === 'journal') body = <Journal {...header} premium={premium} onMood={() => setMoodOpen(true)} />;
   else if (tab === 'partner') body = <Partner tipsOn={tipsOn} onTips={() => setTipsOpen(true)} onAdd={addPerson} slots={slots} />;
-  else body = <Settings premium={premium} onUnlock={() => unlock('settings')} onRestore={restore} onRestart={() => setRestarting(true)} />;
+  else body = <Settings premium={hasAllFeatures} onUnlock={() => unlock('settings')} onRestore={restore} onRestart={() => setRestarting(true)} />;
 
   return (
     <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} locations={[0, 0.55, 1]} style={{ flex: 1 }}>

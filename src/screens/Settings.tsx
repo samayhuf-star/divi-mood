@@ -20,6 +20,7 @@ import {
 } from '../appLock';
 import { todayStr } from '../engine/cycle';
 import { ACCENT_THEMES, getAccentTheme, setAccentTheme, subscribeAccentTheme, type AccentTheme } from '../themePrefs';
+import { ANDROID_FREE_WITH_ADS } from '../androidFree';
 
 function Step({ label, v, min, max, onChange }: { label: string; v: number; min: number; max: number; onChange: (n: number) => void }) {
   return (
@@ -265,6 +266,7 @@ export default function Settings({
         <Text style={s.small}>Share a CSV of moods, flow, symptoms, and notes. Stays local until you share it.</Text>
       </View>
 
+      {!ANDROID_FREE_WITH_ADS && (
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Divi Plus {premium ? '✓' : ''}</Text>
         {!premium && (
@@ -275,10 +277,11 @@ export default function Settings({
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
         {Platform.OS !== 'web' && <Pressable onPress={openManageSubscriptions} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
       </View>
+      )}
 
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Your privacy</Text>
-        <Text style={s.small}>Logs stay on this phone. No account, no ads, and no selling of cycle data.</Text>
+        <Text style={s.small}>{ANDROID_FREE_WITH_ADS ? 'Logs stay on this phone. No account and no selling of cycle data. Divi Mood is free and supported by ads.' : 'Logs stay on this phone. No account, no ads, and no selling of cycle data.'}</Text>
         <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} style={s.linkHit}><Text style={s.link}>Privacy policy</Text></Pressable>
         <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} style={s.linkHit}><Text style={s.link}>Terms of use</Text></Pressable>
         <Pressable onPress={() => Linking.openURL('mailto:samayhuf@gmail.com')} style={s.linkHit}><Text style={s.link}>Contact support</Text></Pressable>
