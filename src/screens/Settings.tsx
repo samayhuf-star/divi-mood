@@ -36,9 +36,11 @@ function Step({ label, v, min, max, onChange }: { label: string; v: number; min:
 }
 
 export default function Settings({
-  premium, onUnlock, onRestore, onRestart,
+  premium, featuresUnlocked, onUnlock, onRestore, onRestart,
 }: {
   premium: boolean;
+  /** Android free-with-ads: every feature works even while ads are still on (premium = false). */
+  featuresUnlocked?: boolean;
   onUnlock: () => void;
   onRestore: () => void;
   onRestart: () => void;
@@ -48,6 +50,7 @@ export default function Settings({
     periodStarts, setLastPeriodDate,
   } = useStore();
   const [confirm, setConfirm] = useState(false);
+  const featuresOn = featuresUnlocked ?? premium;
   const [docOpen, setDocOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [soundOn, setSoundOn] = useSoundSetting();
@@ -67,7 +70,7 @@ export default function Settings({
   }, []);
 
   if (notifOpen) {
-    return <NotificationsSettings premium={premium} onUnlock={onUnlock} onBack={() => setNotifOpen(false)} />;
+    return <NotificationsSettings premium={featuresOn} onUnlock={onUnlock} onBack={() => setNotifOpen(false)} />;
   }
 
   const reset = () => {
@@ -104,7 +107,7 @@ export default function Settings({
   };
 
   const exportCsv = async () => {
-    if (!premium) {
+    if (!featuresOn) {
       onUnlock();
       return;
     }
@@ -232,7 +235,7 @@ export default function Settings({
       </View>
 
       <View style={[s.card, cardShadow]}>
-        <Text style={s.title}>Theme {premium ? '' : '(Divi Plus)'}</Text>
+        <Text style={s.title}>Theme {featuresOn ? '' : '(Divi Plus)'}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
           {ACCENT_THEMES.map((t) => {
             const on = accent === t.id;
@@ -240,7 +243,7 @@ export default function Settings({
               <Pressable
                 key={t.id}
                 onPress={() => {
-                  if (!premium) { onUnlock(); return; }
+                  if (!featuresOn) { onUnlock(); return; }
                   setAccentTheme(t.id);
                 }}
                 accessibilityLabel={`Theme ${t.label}`}
@@ -261,23 +264,24 @@ export default function Settings({
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Data</Text>
         <Pressable onPress={exportCsv} accessibilityLabel="Export CSV" style={s.outline}>
-          <Text style={s.outlineTxt}>{premium ? 'Export CSV' : 'Export CSV (Divi Plus)'}</Text>
+          <Text style={s.outlineTxt}>{featuresOn ? 'Export CSV' : 'Export CSV (Divi Plus)'}</Text>
         </Pressable>
         <Text style={s.small}>Share a CSV of moods, flow, symptoms, and notes. Stays local until you share it.</Text>
       </View>
 
-      {!ANDROID_FREE_WITH_ADS && (
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Divi Plus {premium ? '✓' : ''}</Text>
+        {ANDROID_FREE_WITH_ADS && !premium && (
+          <Text style={s.small}>Divi Mood is free with ads. Any Divi Plus plan (weekly, monthly, annual or lifetime) removes all ads.</Text>
+        )}
         {!premium && (
-          <Pressable style={s.solid} onPress={onUnlock} accessibilityLabel="Try Divi Plus">
-            <Text style={s.solidTxt}>Try free for 7 days</Text>
+          <Pressable style={s.solid} onPress={onUnlock} accessibilityLabel={ANDROID_FREE_WITH_ADS ? 'Remove ads with Divi Plus' : 'Try Divi Plus'}>
+            <Text style={s.solidTxt}>{ANDROID_FREE_WITH_ADS ? 'Remove ads' : 'Try free for 7 days'}</Text>
           </Pressable>
         )}
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
         {Platform.OS !== 'web' && <Pressable onPress={openManageSubscriptions} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
       </View>
-      )}
 
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Your privacy</Text>

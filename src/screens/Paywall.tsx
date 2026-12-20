@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Penguin from '../components/Penguin';
@@ -22,9 +22,12 @@ import {
 } from '../analytics';
 import { PAYWALL_CLOSE_LABEL, PAYWALL_CLOSE_MIN_TOUCH_PT } from '../engine/paywallClose';
 
-/** Apple-required auto-renewing subscription disclosure (subscriptions only). */
-export const SUBSCRIPTION_DISCLOSURE =
+/** Auto-renewing subscription disclosure (subscriptions only): App Store wording on iOS, Google Play wording on Android. */
+const IOS_DISCLOSURE =
   'Subscriptions include a 7-day free trial when offered in your region. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
+const ANDROID_DISCLOSURE =
+  'Divi Mood is free with ads. Any Divi Plus plan removes all ads. Subscriptions include a 7-day free trial when offered in your region. Cancel any time in Google Play › Payments & subscriptions. Payment is charged to your Google Play account at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Lifetime is a one-time purchase and does not renew.';
+export const SUBSCRIPTION_DISCLOSURE = Platform.OS === 'android' ? ANDROID_DISCLOSURE : IOS_DISCLOSURE;
 
 const BENEFITS = [
   'Advanced insights and estimate meter',
@@ -124,7 +127,7 @@ export default function Paywall({
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Mood Pro</Text>
-          <Text style={s.sub}>Unlock deeper insights. Period logging and manual dates stay free.</Text>
+          <Text style={s.sub}>{Platform.OS === 'android' ? 'Remove all ads and unlock deeper insights. Period logging and manual dates stay free.' : 'Unlock deeper insights. Period logging and manual dates stay free.'}</Text>
           <View style={[s.card, cardShadow]}>
             {BENEFITS.map((line) => (
               <Text key={line} style={s.item}>·  {line}</Text>

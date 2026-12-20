@@ -5,6 +5,7 @@ export type PaywallPlacement =
   | 'pro_feature'
   | 'cycle_milestone'
   | 'settings'
+  | 'remove_ads'
   | 'unknown';
 
 type AnalyticsParams = Record<string, string | number | boolean | null | undefined>;

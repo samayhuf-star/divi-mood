@@ -1,7 +1,10 @@
 import { Linking, Platform } from 'react-native';
+import { ANDROID_FREE_WITH_ADS } from './androidFree';
+import { pickOfferToken } from './androidBilling';
 import {
   PRODUCT_ANNUAL,
   PRODUCT_LIFETIME,
+  PRO_PERSON_SLOTS,
   PRO_SUBSCRIPTION_IDS,
   hasProEntitlement,
   isSubscriptionProductId,
@@ -41,8 +44,16 @@ let pendingBuy: {
   productId: string;
 } | null = null;
 
+/** Google Play subscription offer tokens by product id (filled by loadPackages; required to buy a sub on Android). */
+const offerTokens: Record<string, string> = {};
+
+/** Android is free with ads: every feature (incl. 5 people) is unlocked; `premium` only controls ads. */
+function slotsFor(premium: boolean): number {
+  return ANDROID_FREE_WITH_ADS ? PRO_PERSON_SLOTS : personSlots(premium);
+}
+
 function notify(premium: boolean): void {
-  const slots = personSlots(premium);
+  const slots = slotsFor(premium);
   listeners.forEach((l) => l(premium, slots));
 }
 
@@ -62,6 +73,8 @@ async function ensureConnected(): Promise<boolean> {
       if (!purchaseSub) {
         purchaseSub = iap.purchaseUpdatedListener((purchase) => {
           void (async () => {
+            // Play "pending" purchases (delayed payment methods) are not entitled yet.
+            if (purchase.purchaseState === 'pending') return;
             try {
               await iap.finishTransaction({ purchase, isConsumable: false });
             } catch { /* best-effort finish */ }
@@ -148,7 +161,7 @@ export async function isPremium(): Promise<boolean> {
 
 export async function getSlots(): Promise<number> {
   if (Platform.OS === 'web') return 99;
-  return personSlots(await isPremium());
+  return slotsFor(await isPremium());
 }
 
 export function onEntitlementChange(cb: EntitlementListener): () => void {
@@ -169,7 +182,11 @@ export async function openManageSubscriptions(): Promise<void> {
     }
     await iap.deepLinkToSubscriptions({});
   } catch {
-    Linking.openURL('https://apps.apple.com/account/subscriptions').catch(() => {});
+    Linking.openURL(
+      Platform.OS === 'android'
+        ? 'https://play.google.com/store/account/subscriptions?package=com.samay.wifeymood'
+        : 'https://apps.apple.com/account/subscriptions',
+    ).catch(() => {});
   }
 }
 
@@ -187,6 +204,11 @@ export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavai
       iap.fetchProducts({ skus: [...PRO_SUBSCRIPTION_IDS], type: 'subs' }),
       iap.fetchProducts({ skus: [PRODUCT_LIFETIME], type: 'in-app' }),
     ]);
+    for (const sub of subs ?? []) {
+      const id = (sub as { id?: string }).id;
+      const token = pickOfferToken((sub as { subscriptionOffers?: Parameters<typeof pickOfferToken>[0] }).subscriptionOffers);
+      if (id && token) offerTokens[id] = token;
+    }
     const combined = [...(subs ?? []), ...(inApp ?? [])].map((p) =>
       mapRawStoreProduct(p as { id: string; title: string; description: string; displayPrice: string; currency?: string }),
     );
@@ -204,6 +226,14 @@ export async function buyProduct(productId: string): Promise<boolean> {
     if (!(await ensureConnected())) return false;
   }
   const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
+  // Google Play needs an offerToken to buy a subscription base plan.
+  let google: { skus: string[]; subscriptionOffers?: { sku: string; offerToken: string }[] } = { skus: [productId] };
+  if (Platform.OS === 'android' && purchaseType === 'subs') {
+    if (!offerTokens[productId]) await loadPackages();
+    const offerToken = offerTokens[productId];
+    if (!offerToken) return false;
+    google = { skus: [productId], subscriptionOffers: [{ sku: productId, offerToken }] };
+  }
   try {
     const iap = await loadIap();
     const result = await new Promise<boolean>((resolve) => {
@@ -224,7 +254,7 @@ export async function buyProduct(productId: string): Promise<boolean> {
         type: purchaseType,
         request: {
           apple: { sku: productId },
-          google: { skus: [productId] },
+          google,
         },
       }).catch(() => {
         if (pendingBuy) {

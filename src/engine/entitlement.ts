@@ -7,11 +7,18 @@
  * - com.samay.wifeymood.pro.annual   (~$29.99/yr, auto-renewable, 7-day trial) — ASC 6846344886
  * - com.samay.wifeymood.pro.lifetime (~$39.99, non-consumable in-app purchase)
  */
+import { IS_ANDROID } from '../isAndroid';
 
-export const PRODUCT_WEEKLY = 'com.samay.wifeymood.pro.weekly';
-export const PRODUCT_MONTHLY = 'com.samay.wifeymood.pro.monthly';
-export const PRODUCT_ANNUAL = 'com.samay.wifeymood.pro.annual';
-export const PRODUCT_LIFETIME = 'com.samay.wifeymood.pro.lifetime';
+/**
+ * Android uses the Google Play product IDs that already exist in Play Console / RevenueCat for this app
+ * (divi_plus_weekly / divi_plus_monthly / divi_plus_yearly, base plans weekly / monthly / yearly).
+ * The lifetime one-time product divi_plus_lifetime must be created in Play Console (it does not exist yet).
+ * iOS keeps the App Store Connect IDs unchanged.
+ */
+export const PRODUCT_WEEKLY = IS_ANDROID ? 'divi_plus_weekly' : 'com.samay.wifeymood.pro.weekly';
+export const PRODUCT_MONTHLY = IS_ANDROID ? 'divi_plus_monthly' : 'com.samay.wifeymood.pro.monthly';
+export const PRODUCT_ANNUAL = IS_ANDROID ? 'divi_plus_yearly' : 'com.samay.wifeymood.pro.annual';
+export const PRODUCT_LIFETIME = IS_ANDROID ? 'divi_plus_lifetime' : 'com.samay.wifeymood.pro.lifetime';
 
 export const PRO_SUBSCRIPTION_IDS = [PRODUCT_WEEKLY, PRODUCT_MONTHLY, PRODUCT_ANNUAL] as const;
 export const PRO_PRODUCT_IDS = [...PRO_SUBSCRIPTION_IDS, PRODUCT_LIFETIME] as const;
@@ -20,7 +27,7 @@ export type ProProductId = (typeof PRO_PRODUCT_IDS)[number];
 /** Suggested App Store prices (set in ASC). */
 export const SUGGESTED_PRICES = {
   [PRODUCT_WEEKLY]: { display: '$2.99/week', trialDays: 7 },
-  [PRODUCT_MONTHLY]: { display: '$4.99/month', trialDays: 7 },
+  [PRODUCT_MONTHLY]: { display: IS_ANDROID ? '$5.99/month' : '$4.99/month', trialDays: 7 },
   [PRODUCT_ANNUAL]: { display: '$29.99/year', trialDays: 7 },
   [PRODUCT_LIFETIME]: { display: '$39.99 once', trialDays: 0 },
 } as const;

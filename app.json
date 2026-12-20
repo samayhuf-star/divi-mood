@@ -55,7 +55,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.samay.wifeymood",
-      "versionCode": 13,
+      "versionCode": 14,
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.MODIFY_AUDIO_SETTINGS",

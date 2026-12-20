@@ -21,7 +21,7 @@ import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodA
 import { todayStr } from './src/engine/cycle';
 import { appRoute } from './src/engine/gate';
 import { PRO_PERSON_SLOTS, shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
-import { ANDROID_FREE_WITH_ADS } from './src/androidFree';
+import { ANDROID_FREE_WITH_ADS, hasAllFeatures as computeHasAllFeatures, showRemoveAds } from './src/androidFree';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
@@ -60,11 +60,11 @@ function Root() {
   const [restarting, setRestarting] = useState(false);
   const [slots, setSlots] = useState(Platform.OS === 'web' ? 99 : ANDROID_FREE_WITH_ADS ? PRO_PERSON_SLOTS : 1);
   const [tab, setTab] = useState<Tab>('home');
-  // premium = real store entitlement (iOS). It drives ad gating, so it stays false on Android.
+  // premium = real store entitlement (App Store / Google Play). It drives ad gating: any Divi Plus plan removes all ads.
   const [premium, setPremium] = useState(Platform.OS === 'web');
   // hasAllFeatures = feature gating. Always true on Android (free with ads); same as premium elsewhere.
-  const hasAllFeatures = ANDROID_FREE_WITH_ADS || premium;
-  const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web' || ANDROID_FREE_WITH_ADS);
+  const hasAllFeatures = computeHasAllFeatures(premium);
+  const [entitlementReady, setEntitlementReady] = useState(Platform.OS === 'web');
   const [paywall, setPaywall] = useState(false);
   const [paywallPlacement, setPaywallPlacement] = useState<PaywallPlacement>('unknown');
   const [paywallPrefs, setPaywallPrefs] = useState(getPaywallPrefs());
@@ -76,15 +76,14 @@ function Root() {
   const onboardingTracked = useRef(false);
 
   useEffect(() => {
-    // Android is free with ads: no purchases / IAP initialisation at all.
-    if (!ANDROID_FREE_WITH_ADS) initPurchases();
-    const prefetchFrame = requestAnimationFrame(() => { if (!ANDROID_FREE_WITH_ADS) void import('./src/purchases').then((m) => m.prefetchProducts()); });
+    initPurchases();
+    const prefetchFrame = requestAnimationFrame(() => { void import('./src/purchases').then((m) => m.prefetchProducts()); });
     initOneSignal();
     initAnalytics();
     initAds();
     loadAdRemoteConfig();
     void loadAdSessionState();
-    if (Platform.OS !== 'web' && !ANDROID_FREE_WITH_ADS) {
+    if (Platform.OS !== 'web') {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
     }
@@ -151,9 +150,9 @@ function Root() {
   }, [ready, onboarded, profiles, activeId]);
 
   useEffect(() => {
-    if (!ready || !onboarded || hasAllFeatures || !paywallPrefsReady) return;
+    if (!ready || !onboarded || premium || !paywallPrefsReady) return;
     if (shouldShowCycleMilestonePaywall({
-      entitled: hasAllFeatures,
+      entitled: premium,
       cycleCount: periodStarts.length,
       cyclePaywallShown: paywallPrefs.cycleMilestoneShown,
     })) {
@@ -161,7 +160,7 @@ function Root() {
       setPaywallPlacement('cycle_milestone');
       setPaywall(true);
     }
-  }, [ready, onboarded, hasAllFeatures, periodStarts.length, paywallPrefs.cycleMilestoneShown, paywallPrefsReady]);
+  }, [ready, onboarded, premium, periodStarts.length, paywallPrefs.cycleMilestoneShown, paywallPrefsReady]);
 
   const refreshPurchases = async () => {
     if (Platform.OS === 'web') { setPremium(true); setSlots(99); return; }
@@ -169,7 +168,6 @@ function Root() {
     setSlots(await getSlots());
   };
   const unlock = (placement: PaywallPlacement = 'pro_feature') => {
-    if (ANDROID_FREE_WITH_ADS) return; // no paywall on Android
     setPaywallPlacement(placement);
     setPaywall(true);
   };
@@ -193,7 +191,7 @@ function Root() {
     onboardingVersion,
     onboarded,
     hasProfile: profiles.length > 0,
-    entitled: hasAllFeatures,
+    entitled: premium,
     paywallSeenAfterOnboarding: paywallPrefs.seenAfterOnboarding,
   });
 
@@ -212,11 +210,12 @@ function Root() {
   // App-open ad on cold start (never on the first launch; shared full-screen cap applies).
   const coldStartAppOpenTried = useRef(false);
   useEffect(() => {
-    if (coldStartAppOpenTried.current || route !== 'app' || lockShowing || paywall) return;
+    // Wait for the store entitlement so a paying user never gets an app-open ad on cold start.
+    if (coldStartAppOpenTried.current || route !== 'app' || lockShowing || paywall || !entitlementReady) return;
     coldStartAppOpenTried.current = true;
     const t = setTimeout(() => { void maybeShowAppOpen(); }, 800);
     return () => clearTimeout(t);
-  }, [route, lockShowing, paywall]);
+  }, [route, lockShowing, paywall, entitlementReady]);
 
   // App-open ad when returning from the background.
   const wentBackground = useRef(false);
@@ -300,13 +299,26 @@ function Root() {
   else if (tab === 'calendar') body = <Cycle {...header} premium={hasAllFeatures} onUnlock={() => unlock('pro_feature')} />;
   else if (tab === 'journal') body = <Journal {...header} premium={premium} onMood={() => setMoodOpen(true)} />;
   else if (tab === 'partner') body = <Partner tipsOn={tipsOn} onTips={() => setTipsOpen(true)} onAdd={addPerson} slots={slots} />;
-  else body = <Settings premium={hasAllFeatures} onUnlock={() => unlock('settings')} onRestore={restore} onRestart={() => setRestarting(true)} />;
+  else body = <Settings premium={premium} featuresUnlocked={hasAllFeatures} onUnlock={() => unlock('settings')} onRestore={restore} onRestart={() => setRestarting(true)} />;
 
   return (
     <LinearGradient colors={['#E7F0FA', '#F4F7FB', '#F6F1FA']} locations={[0, 0.55, 1]} style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         {body}
       </SafeAreaView>
+      {!restarting && !adding && !paywall && showRemoveAds(premium) && shouldShowBanner({ entitled: premium, tab }) && (
+        <View style={{ alignItems: 'flex-end', paddingHorizontal: 14, paddingBottom: 4 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Remove ads with Divi Plus"
+            onPress={() => unlock('remove_ads')}
+            hitSlop={8}
+            style={{ paddingHorizontal: 12, height: 28, borderRadius: 14, backgroundColor: '#E7F0FF', justifyContent: 'center' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: C.solid }}>Remove ads</Text>
+          </Pressable>
+        </View>
+      )}
       {!restarting && !adding && !paywall && shouldShowBanner({ entitled: premium, tab }) && (
         <AdBanner entitled={premium} />
       )}
