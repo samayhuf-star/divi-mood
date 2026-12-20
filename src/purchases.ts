@@ -2,6 +2,15 @@ import { Linking, Platform } from 'react-native';
 import { ANDROID_FREE_WITH_ADS } from './androidFree';
 import { pickOfferToken } from './androidBilling';
 import {
+  buyAndroidProduct,
+  configureAndroidRevenueCat,
+  getAndroidManageSubscriptionsUrl,
+  isAndroidPremium,
+  isAndroidStoreBillingSupported,
+  loadAndroidPackages,
+  restoreAndroidPurchases,
+} from './androidRevenueCat';
+import {
   PRODUCT_ANNUAL,
   PRODUCT_LIFETIME,
   PRO_PERSON_SLOTS,
@@ -28,11 +37,14 @@ export {
   PRO_SUBSCRIPTION_IDS,
   SUGGESTED_PRICES,
 } from './engine/entitlement';
+export { isAndroidStoreBillingSupported };
 
 export type StoreProduct = import('./engine/paywallProducts').PaywallPlan;
 
 type PurchaseLike = { productId?: string | null; id?: string | null };
 type EntitlementListener = (premium: boolean, slots: number) => void;
+
+const IS_ANDROID = Platform.OS === 'android';
 
 let configured = false;
 let connecting: Promise<boolean> | null = null;
@@ -44,7 +56,7 @@ let pendingBuy: {
   productId: string;
 } | null = null;
 
-/** Google Play subscription offer tokens by product id (filled by loadPackages; required to buy a sub on Android). */
+/** Google Play subscription offer tokens by product id (kept for iOS/legacy compatibility). */
 const offerTokens: Record<string, string> = {};
 
 /** Android is free with ads: every feature (incl. 5 people) is unlocked; `premium` only controls ads. */
@@ -65,6 +77,26 @@ async function ensureConnected(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   if (configured) return true;
   if (connecting) return connecting;
+  if (IS_ANDROID) {
+    if (!isAndroidStoreBillingSupported()) {
+      notify(false);
+      return false;
+    }
+    connecting = (async () => {
+      try {
+        const ok = await configureAndroidRevenueCat((premium) => {
+          notify(premium);
+        });
+        configured = ok;
+        return ok;
+      } catch {
+        return false;
+      } finally {
+        connecting = null;
+      }
+    })();
+    return connecting;
+  }
   connecting = (async () => {
     try {
       const iap = await loadIap();
@@ -111,7 +143,11 @@ async function ensureConnected(): Promise<boolean> {
 export function initPurchases(): boolean {
   if (Platform.OS === 'web') return false;
   startProductCacheHydrate();
-  void ensureConnected();
+  void ensureConnected().then((ok) => {
+    if (ok && IS_ANDROID) {
+      void isPremium().then(notify).catch(() => {});
+    }
+  });
   void prefetchProducts();
   return true;
 }
@@ -120,7 +156,7 @@ export { getPaywallPlansSync, subscribePaywallPlans };
 
 let prefetchInflight: Promise<void> | null = null;
 
-/** Background StoreKit product fetch; updates cache when done. */
+/** Background product fetch; updates cache when done. */
 export function prefetchProducts(): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
   if (prefetchInflight) return prefetchInflight;
@@ -146,6 +182,13 @@ function productIdsFromPurchases(purchases: PurchaseLike[]): string[] {
 export async function isPremium(): Promise<boolean> {
   if (Platform.OS === 'web') return true;
   if (!(await ensureConnected())) return false;
+  if (IS_ANDROID) {
+    try {
+      return await isAndroidPremium();
+    } catch {
+      return false;
+    }
+  }
   try {
     const iap = await loadIap();
     if (typeof iap.hasActiveSubscriptions === 'function') {
@@ -174,6 +217,10 @@ export function setPurchaseAttributes(_a: { people: number; mode: string; alerts
 
 export async function openManageSubscriptions(): Promise<void> {
   if (Platform.OS === 'web') return;
+  if (IS_ANDROID) {
+    Linking.openURL(getAndroidManageSubscriptionsUrl()).catch(() => {});
+    return;
+  }
   try {
     const iap = await loadIap();
     if (Platform.OS === 'ios' && typeof iap.showManageSubscriptionsIOS === 'function') {
@@ -182,11 +229,7 @@ export async function openManageSubscriptions(): Promise<void> {
     }
     await iap.deepLinkToSubscriptions({});
   } catch {
-    Linking.openURL(
-      Platform.OS === 'android'
-        ? 'https://play.google.com/store/account/subscriptions?package=com.samay.wifeymood'
-        : 'https://apps.apple.com/account/subscriptions',
-    ).catch(() => {});
+    Linking.openURL('https://apps.apple.com/account/subscriptions').catch(() => {});
   }
 }
 
@@ -198,6 +241,9 @@ export async function openCustomerCenter(): Promise<void> {
 export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavailable: boolean }> {
   if (Platform.OS === 'web') return { packages: [], unavailable: true };
   if (!(await ensureConnected())) return { packages: [], unavailable: true };
+  if (IS_ANDROID) {
+    return loadAndroidPackages();
+  }
   try {
     const iap = await loadIap();
     const [subs, inApp] = await Promise.all([
@@ -225,15 +271,13 @@ export async function buyProduct(productId: string): Promise<boolean> {
     await prefetchProducts();
     if (!(await ensureConnected())) return false;
   }
-  const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
-  // Google Play needs an offerToken to buy a subscription base plan.
-  let google: { skus: string[]; subscriptionOffers?: { sku: string; offerToken: string }[] } = { skus: [productId] };
-  if (Platform.OS === 'android' && purchaseType === 'subs') {
-    if (!offerTokens[productId]) await loadPackages();
-    const offerToken = offerTokens[productId];
-    if (!offerToken) return false;
-    google = { skus: [productId], subscriptionOffers: [{ sku: productId, offerToken }] };
+  if (IS_ANDROID) {
+    const ok = await buyAndroidProduct(productId);
+    if (ok) notify(true);
+    return ok;
   }
+  const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
+  const google: { skus: string[]; subscriptionOffers?: { sku: string; offerToken: string }[] } = { skus: [productId] };
   try {
     const iap = await loadIap();
     const result = await new Promise<boolean>((resolve) => {
@@ -276,6 +320,15 @@ export async function buyProduct(productId: string): Promise<boolean> {
 export async function restorePurchases(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   if (!(await ensureConnected())) return false;
+  if (IS_ANDROID) {
+    try {
+      const premium = await restoreAndroidPurchases();
+      notify(premium);
+      return premium;
+    } catch {
+      return false;
+    }
+  }
   try {
     const iap = await loadIap();
     await iap.restorePurchases();
