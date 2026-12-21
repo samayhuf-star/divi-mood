@@ -1,12 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  fallbackPaywallPlans,
-  mergePaywallPlans,
+  livePaywallPlans,
   type PaywallPlan,
   type PaywallPriceSource,
 } from './engine/paywallProducts';
 
-const CACHE_KEY = 'wifeymood.iap.products.v1';
+const CACHE_KEY = 'wifeymood.iap.products.v2';
 
 let memoryPlans: PaywallPlan[] | null = null;
 let hydrateStarted = false;
@@ -16,7 +15,7 @@ function notify(plans: PaywallPlan[], source: PaywallPriceSource): void {
   listeners.forEach((l) => l(plans, source));
 }
 
-/** Load persisted prices into memory (non-blocking). */
+/** Load persisted live StoreKit prices into memory (non-blocking). Never seeds USD fallbacks. */
 export function startProductCacheHydrate(): void {
   if (hydrateStarted) return;
   hydrateStarted = true;
@@ -25,9 +24,10 @@ export function startProductCacheHydrate(): void {
       const raw = await AsyncStorage.getItem(CACHE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as PaywallPlan[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        memoryPlans = mergePaywallPlans(fallbackPaywallPlans(), parsed);
-        notify(memoryPlans, 'cache');
+      const live = Array.isArray(parsed) ? livePaywallPlans(parsed) : [];
+      if (live.length > 0) {
+        memoryPlans = live;
+        notify(memoryPlans, 'live');
       }
     } catch { /* corrupt cache */ }
   })();
@@ -38,16 +38,24 @@ export function subscribePaywallPlans(cb: (plans: PaywallPlan[], source: Paywall
   return () => { listeners.delete(cb); };
 }
 
-/** Synchronous read for first paywall frame. */
+/**
+ * Synchronous read for the paywall. Returns an empty list until live StoreKit
+ * products (or a previous live cache) are available — never hardcoded prices.
+ */
 export function getPaywallPlansSync(): { plans: PaywallPlan[]; source: PaywallPriceSource } {
-  if (memoryPlans?.length) return { plans: memoryPlans, source: 'cache' };
-  return { plans: fallbackPaywallPlans(), source: 'fallback' };
+  if (memoryPlans?.length) return { plans: memoryPlans, source: 'live' };
+  return { plans: [], source: 'loading' };
 }
 
 export async function persistPaywallPlans(plans: PaywallPlan[]): Promise<void> {
-  memoryPlans = plans;
+  const live = livePaywallPlans(plans);
+  memoryPlans = live;
   try {
-    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(plans));
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(live));
   } catch { /* best-effort */ }
-  notify(plans, 'live');
+  notify(live, live.length ? 'live' : 'unavailable');
+}
+
+export function markPaywallPlansUnavailable(): void {
+  notify(memoryPlans ?? [], memoryPlans?.length ? 'live' : 'unavailable');
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -23,6 +23,7 @@ import { appRoute } from './src/engine/gate';
 import { shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases } from './src/purchases';
+import { RESTORE_NONE_MESSAGE } from './src/engine/purchaseOutcome';
 import { initOneSignal } from './src/onesignal';
 import { initAnalytics, trackOnboardingComplete, trackOnboardingStart, type PaywallPlacement } from './src/analytics';
 import { getLockSettings, isLockLoaded, subscribeLock } from './src/appLock';
@@ -173,7 +174,13 @@ function Root() {
     if (profiles.length >= n) { unlock('pro_feature'); return; }
     setAdding(true);
   };
-  const restore = async () => { if (await restorePurchases()) setPremium(true); };
+  const restore = async () => {
+    if (await restorePurchases()) {
+      setPremium(true);
+      return;
+    }
+    Alert.alert('Restore Purchases', RESTORE_NONE_MESSAGE);
+  };
 
   const dismissPostOnboardingPaywall = () => {
     markPostOnboardingPaywallSeen();

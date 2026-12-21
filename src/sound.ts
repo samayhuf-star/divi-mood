@@ -40,7 +40,7 @@ export function useMoodSounds() {
   const p5 = useAudioPlayer(FILES[5]);
   const p6 = useAudioPlayer(FILES[6]);
 
-  useEffect(() => { setAudioModeAsync({ playsInSilentMode: true }).catch(() => {}); }, []);
+  useEffect(() => { setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {}); }, []);
 
   return useCallback((level: MoodLevel) => {
     if (!enabled) return;

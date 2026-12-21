@@ -1,16 +1,24 @@
 import { Linking, Platform } from 'react-native';
 import {
-  PRODUCT_ANNUAL,
   PRODUCT_LIFETIME,
   PRO_SUBSCRIPTION_IDS,
   hasProEntitlement,
+  isProProductId,
   isSubscriptionProductId,
   personSlots,
   sortProProducts,
 } from './engine/entitlement';
-import { fallbackPaywallPlans, mapRawStoreProduct, mergePaywallPlans } from './engine/paywallProducts';
+import { livePaywallPlans, mapRawStoreProduct } from './engine/paywallProducts';
+import {
+  cancelledOutcome,
+  failedOutcome,
+  isUserCancelledPurchase,
+  successOutcome,
+  type PurchaseOutcome,
+} from './engine/purchaseOutcome';
 import {
   getPaywallPlansSync,
+  markPaywallPlansUnavailable,
   persistPaywallPlans,
   startProductCacheHydrate,
   subscribePaywallPlans,
@@ -27,6 +35,7 @@ export {
 } from './engine/entitlement';
 
 export type StoreProduct = import('./engine/paywallProducts').PaywallPlan;
+export type { PurchaseOutcome };
 
 type PurchaseLike = { productId?: string | null; id?: string | null };
 type EntitlementListener = (premium: boolean, slots: number) => void;
@@ -37,7 +46,7 @@ const listeners = new Set<EntitlementListener>();
 let purchaseSub: { remove: () => void } | null = null;
 let errorSub: { remove: () => void } | null = null;
 let pendingBuy: {
-  resolve: (ok: boolean) => void;
+  resolve: (outcome: PurchaseOutcome) => void;
   productId: string;
 } | null = null;
 
@@ -48,6 +57,12 @@ function notify(premium: boolean): void {
 
 async function loadIap() {
   return import('expo-iap');
+}
+
+function settlePending(outcome: PurchaseOutcome): void {
+  if (!pendingBuy) return;
+  pendingBuy.resolve(outcome);
+  pendingBuy = null;
 }
 
 async function ensureConnected(): Promise<boolean> {
@@ -70,18 +85,15 @@ async function ensureConnected(): Promise<boolean> {
             if (pendingBuy) {
               const id = purchase.productId ?? '';
               const match = !pendingBuy.productId || id === pendingBuy.productId || hasProEntitlement([id]);
-              pendingBuy.resolve(match && premium);
-              pendingBuy = null;
+              settlePending(match && premium ? successOutcome() : failedOutcome({ code: 'purchase-error' }));
             }
           })();
         });
       }
       if (!errorSub) {
-        errorSub = iap.purchaseErrorListener(() => {
-          if (pendingBuy) {
-            pendingBuy.resolve(false);
-            pendingBuy = null;
-          }
+        errorSub = iap.purchaseErrorListener((error) => {
+          if (!pendingBuy) return;
+          settlePending(isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error));
         });
       }
       configured = true;
@@ -107,7 +119,7 @@ export { getPaywallPlansSync, subscribePaywallPlans };
 
 let prefetchInflight: Promise<void> | null = null;
 
-/** Background StoreKit product fetch; updates cache when done. */
+/** Background StoreKit product fetch; updates cache when live products arrive. */
 export function prefetchProducts(): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
   if (prefetchInflight) return prefetchInflight;
@@ -115,11 +127,13 @@ export function prefetchProducts(): Promise<void> {
     try {
       const { packages } = await loadPackages();
       if (packages.length) {
-        const base = getPaywallPlansSync().plans;
-        const merged = mergePaywallPlans(base, packages);
-        await persistPaywallPlans(merged);
+        await persistPaywallPlans(packages);
+      } else {
+        markPaywallPlansUnavailable();
       }
-    } catch { /* keep fallback/cache */ }
+    } catch {
+      markPaywallPlansUnavailable();
+    }
   })().finally(() => { prefetchInflight = null; });
   return prefetchInflight;
 }
@@ -190,34 +204,35 @@ export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavai
     const combined = [...(subs ?? []), ...(inApp ?? [])].map((p) =>
       mapRawStoreProduct(p as { id: string; title: string; description: string; displayPrice: string; currency?: string }),
     );
-    const list = sortProProducts(combined);
+    const list = livePaywallPlans(sortProProducts(combined));
     return { packages: list, unavailable: list.length === 0 };
   } catch {
     return { packages: [], unavailable: true };
   }
 }
 
-export async function buyProduct(productId: string): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
+export async function buyProduct(productId: string): Promise<PurchaseOutcome> {
+  if (Platform.OS === 'web') return failedOutcome({ code: 'iap-not-available' });
+  if (!isProProductId(productId)) return failedOutcome({ code: 'sku-not-found' });
   if (!(await ensureConnected())) {
     await prefetchProducts();
-    if (!(await ensureConnected())) return false;
+    if (!(await ensureConnected())) return failedOutcome({ code: 'iap-not-available' });
   }
   const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
   try {
     const iap = await loadIap();
-    const result = await new Promise<boolean>((resolve) => {
+    const result = await new Promise<PurchaseOutcome>((resolve) => {
       const timer = setTimeout(() => {
         if (pendingBuy) {
           pendingBuy = null;
-          resolve(false);
+          resolve(failedOutcome({ code: 'service-timeout' }));
         }
       }, 120_000);
       pendingBuy = {
         productId,
-        resolve: (ok) => {
+        resolve: (outcome) => {
           clearTimeout(timer);
-          resolve(ok);
+          resolve(outcome);
         },
       };
       void iap.requestPurchase({
@@ -226,20 +241,14 @@ export async function buyProduct(productId: string): Promise<boolean> {
           apple: { sku: productId },
           google: { skus: [productId] },
         },
-      }).catch(() => {
-        if (pendingBuy) {
-          pendingBuy.resolve(false);
-          pendingBuy = null;
-        }
+      }).catch((error) => {
+        settlePending(isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error));
       });
     });
     return result;
-  } catch {
-    if (pendingBuy) {
-      pendingBuy.resolve(false);
-      pendingBuy = null;
-    }
-    return false;
+  } catch (error) {
+    settlePending(isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error));
+    return isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error);
   }
 }
 

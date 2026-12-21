@@ -9,7 +9,7 @@ import SymptomLog from '../components/SymptomLog';
 import CycleHistory from '../components/CycleHistory';
 import Insights from './Insights';
 import { C, ESTIMATE, FLOWS, cardShadow, serif } from '../theme';
-import { MOODS, addDays, cycleInfoFor, diffDays, todayStr, type MoodLevel } from '../engine/cycle';
+import { MOODS, addDays, cycleInfoFor, diffDays, todayStr, type DateStr, type MoodLevel } from '../engine/cycle';
 import { isBleedDay } from '../engine/periodDays';
 import { periodsFromFlows } from '../engine/periods';
 import { useStore } from '../store';
@@ -17,7 +17,6 @@ import { niceDate } from '../format';
 import { rewardedOfferAvailable, showRewardedAd } from '../ads/rewarded';
 import { grantRewardUnlock, useRewardUnlock } from '../ads/rewardUnlock';
 import { MOOD_STYLE } from '../moodStyle';
-import type { DateStr } from '../engine/cycle';
 
 export default function Cycle({
   premium, onUnlock, tipsOn, onTips, onInvite,
