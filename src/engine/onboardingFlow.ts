@@ -47,7 +47,7 @@ export const PASTEL_SLIDES: OnboardingSlide[] = [
   {
     id: 'moods',
     title: 'How are you feeling?',
-    body: 'Pick a mood and Divi remembers it on this phone. Feeling Spicy, calm days, and Bring Chocolate Now all belong here.',
+    body: 'Pick a mood and Divi remembers it on this phone. Feeling Playful, calm days, and Bring Chocolate Now all belong here.',
     cta: 'Continue',
   },
   {

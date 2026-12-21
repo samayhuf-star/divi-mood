@@ -183,7 +183,7 @@ export function pregnancyRisk(date: DateStr, starts: DateStr[], settings: CycleS
 // ---------- mood ----------
 export type MoodLevel = 1 | 2 | 3 | 4 | 5 | 6;
 export const MOODS: { level: MoodLevel; name: string; short: string; color: string }[] = [
-  { level: 6, name: 'Feeling Spicy', short: 'Spicy', color: '#FF5C8A' },
+  { level: 6, name: 'Feeling Playful', short: 'Playful', color: '#FF5C8A' },
   { level: 5, name: 'Green Signal', short: 'Green', color: '#FF7A59' },
   { level: 4, name: 'Safe to Talk', short: 'Talk', color: '#FFC857' },
   { level: 3, name: 'Proceed Carefully', short: 'Careful', color: '#8ED1A0' },
