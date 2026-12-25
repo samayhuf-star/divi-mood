@@ -20,7 +20,7 @@ import {
 } from '../appLock';
 import { todayStr } from '../engine/cycle';
 import { ACCENT_THEMES, getAccentTheme, setAccentTheme, subscribeAccentTheme, type AccentTheme } from '../themePrefs';
-import { ANDROID_FREE_WITH_ADS } from '../androidFree';
+import { ANDROID_FREE_WITH_ADS, ANDROID_NO_PAYWALL } from '../androidFree';
 
 function Step({ label, v, min, max, onChange }: { label: string; v: number; min: number; max: number; onChange: (n: number) => void }) {
   return (
@@ -269,7 +269,7 @@ export default function Settings({
         <Text style={s.small}>Share a CSV of moods, flow, symptoms, and notes. Stays local until you share it.</Text>
       </View>
 
-      <View style={[s.card, cardShadow]}>
+      {!ANDROID_NO_PAYWALL && <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Divi Plus {premium ? '✓' : ''}</Text>
         {ANDROID_FREE_WITH_ADS && !premium && (
           <Text style={s.small}>Divi Mood is free with ads. Any Divi Plus plan (weekly, monthly, annual or lifetime) removes all ads.</Text>
@@ -281,7 +281,7 @@ export default function Settings({
         )}
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
         {Platform.OS !== 'web' && <Pressable onPress={openManageSubscriptions} style={{ paddingVertical: 8 }} accessibilityLabel="Manage subscription"><Text style={s.link}>Manage subscription</Text></Pressable>}
-      </View>
+      </View>}
 
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Your privacy</Text>

@@ -105,8 +105,11 @@ module.exports = ({ config }) => {
     ]);
   }
 
+  // Android-only version bump; iOS keeps the version from app.json.
+  const androidBuild = process.env.EAS_BUILD_PLATFORM !== 'ios';
   return {
     ...config,
+    ...(androidBuild ? { version: '1.3.0' } : {}),
     ios,
     android,
     plugins,

@@ -21,7 +21,7 @@ import { useAlertSetting, useTipSetting, syncScheduledNotifications, cancelMoodA
 import { todayStr } from './src/engine/cycle';
 import { appRoute } from './src/engine/gate';
 import { PRO_PERSON_SLOTS, shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
-import { ANDROID_FREE_WITH_ADS, hasAllFeatures as computeHasAllFeatures, showRemoveAds } from './src/androidFree';
+import { ANDROID_FREE_WITH_ADS, ANDROID_NO_PAYWALL, hasAllFeatures as computeHasAllFeatures, showRemoveAds } from './src/androidFree';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases } from './src/purchases';
 import { RESTORE_NONE_MESSAGE } from './src/engine/purchaseOutcome';
@@ -151,6 +151,7 @@ function Root() {
   }, [ready, onboarded, profiles, activeId]);
 
   useEffect(() => {
+    if (ANDROID_NO_PAYWALL) return; // Android: no cycle-milestone paywall.
     if (!ready || !onboarded || premium || !paywallPrefsReady) return;
     if (shouldShowCycleMilestonePaywall({
       entitled: premium,
@@ -169,6 +170,7 @@ function Root() {
     setSlots(await getSlots());
   };
   const unlock = (placement: PaywallPlacement = 'pro_feature') => {
+    if (ANDROID_NO_PAYWALL) return; // Android: free with ads, never show a paywall.
     setPaywallPlacement(placement);
     setPaywall(true);
   };
@@ -256,7 +258,18 @@ function Root() {
       />
     );
   }
-  if (route === 'paywall') {
+  if (route === 'paywall' && ANDROID_NO_PAYWALL && (!onboarded || profiles.length === 0)) {
+    // Android: skip the post-onboarding paywall but still run cycle setup when no profile exists yet.
+    return (
+      <LinearGradient colors={['#E4EEF8', '#F4F7FB', '#F7F3FB']} style={{ flex: 1 }}>
+        <SafeAreaView style={s.sheet} edges={['top', 'bottom']}>
+          <Text style={s.sheetTitle}>Set up your cycle</Text>
+          <PersonForm mode="self" submitLabel="Continue" onSubmit={(p) => { finishOnboarding(p); }} />
+        </SafeAreaView>
+      </LinearGradient>
+    );
+  }
+  if (route === 'paywall' && !ANDROID_NO_PAYWALL) {
     return (
       <Paywall
         asScreen
@@ -365,7 +378,7 @@ function Root() {
         onSettings={() => { setTipsOpen(false); setTab('settings'); }}
       />
       <Paywall
-        visible={paywall}
+        visible={paywall && !ANDROID_NO_PAYWALL}
         placement={paywallPlacement}
         onClose={() => setPaywall(false)}
         onChanged={refreshPurchases}
