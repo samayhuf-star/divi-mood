@@ -1,28 +1,24 @@
 import { Linking, Platform } from 'react-native';
-import { ANDROID_FREE_WITH_ADS } from './androidFree';
-import { pickOfferToken } from './androidBilling';
 import {
-  buyAndroidProduct,
-  configureAndroidRevenueCat,
-  getAndroidManageSubscriptionsUrl,
-  isAndroidPremium,
-  isAndroidStoreBillingSupported,
-  loadAndroidPackages,
-  restoreAndroidPurchases,
-} from './androidRevenueCat';
-import {
-  PRODUCT_ANNUAL,
   PRODUCT_LIFETIME,
-  PRO_PERSON_SLOTS,
   PRO_SUBSCRIPTION_IDS,
   hasProEntitlement,
+  isProProductId,
   isSubscriptionProductId,
   personSlots,
   sortProProducts,
 } from './engine/entitlement';
-import { fallbackPaywallPlans, mapRawStoreProduct, mergePaywallPlans } from './engine/paywallProducts';
+import { livePaywallPlans, mapRawStoreProduct } from './engine/paywallProducts';
+import {
+  cancelledOutcome,
+  failedOutcome,
+  isUserCancelledPurchase,
+  successOutcome,
+  type PurchaseOutcome,
+} from './engine/purchaseOutcome';
 import {
   getPaywallPlansSync,
+  markPaywallPlansUnavailable,
   persistPaywallPlans,
   startProductCacheHydrate,
   subscribePaywallPlans,
@@ -37,14 +33,12 @@ export {
   PRO_SUBSCRIPTION_IDS,
   SUGGESTED_PRICES,
 } from './engine/entitlement';
-export { isAndroidStoreBillingSupported };
 
 export type StoreProduct = import('./engine/paywallProducts').PaywallPlan;
+export type { PurchaseOutcome };
 
 type PurchaseLike = { productId?: string | null; id?: string | null };
 type EntitlementListener = (premium: boolean, slots: number) => void;
-
-const IS_ANDROID = Platform.OS === 'android';
 
 let configured = false;
 let connecting: Promise<boolean> | null = null;
@@ -52,20 +46,12 @@ const listeners = new Set<EntitlementListener>();
 let purchaseSub: { remove: () => void } | null = null;
 let errorSub: { remove: () => void } | null = null;
 let pendingBuy: {
-  resolve: (ok: boolean) => void;
+  resolve: (outcome: PurchaseOutcome) => void;
   productId: string;
 } | null = null;
 
-/** Google Play subscription offer tokens by product id (kept for iOS/legacy compatibility). */
-const offerTokens: Record<string, string> = {};
-
-/** Android is free with ads: every feature (incl. 5 people) is unlocked; `premium` only controls ads. */
-function slotsFor(premium: boolean): number {
-  return ANDROID_FREE_WITH_ADS ? PRO_PERSON_SLOTS : personSlots(premium);
-}
-
 function notify(premium: boolean): void {
-  const slots = slotsFor(premium);
+  const slots = personSlots(premium);
   listeners.forEach((l) => l(premium, slots));
 }
 
@@ -73,30 +59,16 @@ async function loadIap() {
   return import('expo-iap');
 }
 
+function settlePending(outcome: PurchaseOutcome): void {
+  if (!pendingBuy) return;
+  pendingBuy.resolve(outcome);
+  pendingBuy = null;
+}
+
 async function ensureConnected(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   if (configured) return true;
   if (connecting) return connecting;
-  if (IS_ANDROID) {
-    if (!isAndroidStoreBillingSupported()) {
-      notify(false);
-      return false;
-    }
-    connecting = (async () => {
-      try {
-        const ok = await configureAndroidRevenueCat((premium) => {
-          notify(premium);
-        });
-        configured = ok;
-        return ok;
-      } catch {
-        return false;
-      } finally {
-        connecting = null;
-      }
-    })();
-    return connecting;
-  }
   connecting = (async () => {
     try {
       const iap = await loadIap();
@@ -105,8 +77,6 @@ async function ensureConnected(): Promise<boolean> {
       if (!purchaseSub) {
         purchaseSub = iap.purchaseUpdatedListener((purchase) => {
           void (async () => {
-            // Play "pending" purchases (delayed payment methods) are not entitled yet.
-            if (purchase.purchaseState === 'pending') return;
             try {
               await iap.finishTransaction({ purchase, isConsumable: false });
             } catch { /* best-effort finish */ }
@@ -115,18 +85,15 @@ async function ensureConnected(): Promise<boolean> {
             if (pendingBuy) {
               const id = purchase.productId ?? '';
               const match = !pendingBuy.productId || id === pendingBuy.productId || hasProEntitlement([id]);
-              pendingBuy.resolve(match && premium);
-              pendingBuy = null;
+              settlePending(match && premium ? successOutcome() : failedOutcome({ code: 'purchase-error' }));
             }
           })();
         });
       }
       if (!errorSub) {
-        errorSub = iap.purchaseErrorListener(() => {
-          if (pendingBuy) {
-            pendingBuy.resolve(false);
-            pendingBuy = null;
-          }
+        errorSub = iap.purchaseErrorListener((error) => {
+          if (!pendingBuy) return;
+          settlePending(isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error));
         });
       }
       configured = true;
@@ -143,11 +110,7 @@ async function ensureConnected(): Promise<boolean> {
 export function initPurchases(): boolean {
   if (Platform.OS === 'web') return false;
   startProductCacheHydrate();
-  void ensureConnected().then((ok) => {
-    if (ok && IS_ANDROID) {
-      void isPremium().then(notify).catch(() => {});
-    }
-  });
+  void ensureConnected();
   void prefetchProducts();
   return true;
 }
@@ -156,7 +119,7 @@ export { getPaywallPlansSync, subscribePaywallPlans };
 
 let prefetchInflight: Promise<void> | null = null;
 
-/** Background product fetch; updates cache when done. */
+/** Background StoreKit product fetch; updates cache when live products arrive. */
 export function prefetchProducts(): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
   if (prefetchInflight) return prefetchInflight;
@@ -164,11 +127,13 @@ export function prefetchProducts(): Promise<void> {
     try {
       const { packages } = await loadPackages();
       if (packages.length) {
-        const base = getPaywallPlansSync().plans;
-        const merged = mergePaywallPlans(base, packages);
-        await persistPaywallPlans(merged);
+        await persistPaywallPlans(packages);
+      } else {
+        markPaywallPlansUnavailable();
       }
-    } catch { /* keep fallback/cache */ }
+    } catch {
+      markPaywallPlansUnavailable();
+    }
   })().finally(() => { prefetchInflight = null; });
   return prefetchInflight;
 }
@@ -182,13 +147,6 @@ function productIdsFromPurchases(purchases: PurchaseLike[]): string[] {
 export async function isPremium(): Promise<boolean> {
   if (Platform.OS === 'web') return true;
   if (!(await ensureConnected())) return false;
-  if (IS_ANDROID) {
-    try {
-      return await isAndroidPremium();
-    } catch {
-      return false;
-    }
-  }
   try {
     const iap = await loadIap();
     if (typeof iap.hasActiveSubscriptions === 'function') {
@@ -204,7 +162,7 @@ export async function isPremium(): Promise<boolean> {
 
 export async function getSlots(): Promise<number> {
   if (Platform.OS === 'web') return 99;
-  return slotsFor(await isPremium());
+  return personSlots(await isPremium());
 }
 
 export function onEntitlementChange(cb: EntitlementListener): () => void {
@@ -217,10 +175,6 @@ export function setPurchaseAttributes(_a: { people: number; mode: string; alerts
 
 export async function openManageSubscriptions(): Promise<void> {
   if (Platform.OS === 'web') return;
-  if (IS_ANDROID) {
-    Linking.openURL(getAndroidManageSubscriptionsUrl()).catch(() => {});
-    return;
-  }
   try {
     const iap = await loadIap();
     if (Platform.OS === 'ios' && typeof iap.showManageSubscriptionsIOS === 'function') {
@@ -241,94 +195,66 @@ export async function openCustomerCenter(): Promise<void> {
 export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavailable: boolean }> {
   if (Platform.OS === 'web') return { packages: [], unavailable: true };
   if (!(await ensureConnected())) return { packages: [], unavailable: true };
-  if (IS_ANDROID) {
-    return loadAndroidPackages();
-  }
   try {
     const iap = await loadIap();
     const [subs, inApp] = await Promise.all([
       iap.fetchProducts({ skus: [...PRO_SUBSCRIPTION_IDS], type: 'subs' }),
       iap.fetchProducts({ skus: [PRODUCT_LIFETIME], type: 'in-app' }),
     ]);
-    for (const sub of subs ?? []) {
-      const id = (sub as { id?: string }).id;
-      const token = pickOfferToken((sub as { subscriptionOffers?: Parameters<typeof pickOfferToken>[0] }).subscriptionOffers);
-      if (id && token) offerTokens[id] = token;
-    }
     const combined = [...(subs ?? []), ...(inApp ?? [])].map((p) =>
       mapRawStoreProduct(p as { id: string; title: string; description: string; displayPrice: string; currency?: string }),
     );
-    const list = sortProProducts(combined);
+    const list = livePaywallPlans(sortProProducts(combined));
     return { packages: list, unavailable: list.length === 0 };
   } catch {
     return { packages: [], unavailable: true };
   }
 }
 
-export async function buyProduct(productId: string): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
+export async function buyProduct(productId: string): Promise<PurchaseOutcome> {
+  if (Platform.OS === 'web') return failedOutcome({ code: 'iap-not-available' });
+  if (!isProProductId(productId)) return failedOutcome({ code: 'sku-not-found' });
   if (!(await ensureConnected())) {
     await prefetchProducts();
-    if (!(await ensureConnected())) return false;
-  }
-  if (IS_ANDROID) {
-    const ok = await buyAndroidProduct(productId);
-    if (ok) notify(true);
-    return ok;
+    if (!(await ensureConnected())) return failedOutcome({ code: 'iap-not-available' });
   }
   const purchaseType = isSubscriptionProductId(productId) ? 'subs' : 'in-app';
-  const google: { skus: string[]; subscriptionOffers?: { sku: string; offerToken: string }[] } = { skus: [productId] };
   try {
     const iap = await loadIap();
-    const result = await new Promise<boolean>((resolve) => {
+    const result = await new Promise<PurchaseOutcome>((resolve) => {
       const timer = setTimeout(() => {
         if (pendingBuy) {
           pendingBuy = null;
-          resolve(false);
+          resolve(failedOutcome({ code: 'service-timeout' }));
         }
       }, 120_000);
       pendingBuy = {
         productId,
-        resolve: (ok) => {
+        resolve: (outcome) => {
           clearTimeout(timer);
-          resolve(ok);
+          resolve(outcome);
         },
       };
       void iap.requestPurchase({
         type: purchaseType,
         request: {
           apple: { sku: productId },
-          google,
+          google: { skus: [productId] },
         },
-      }).catch(() => {
-        if (pendingBuy) {
-          pendingBuy.resolve(false);
-          pendingBuy = null;
-        }
+      }).catch((error) => {
+        settlePending(isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error));
       });
     });
     return result;
-  } catch {
-    if (pendingBuy) {
-      pendingBuy.resolve(false);
-      pendingBuy = null;
-    }
-    return false;
+  } catch (error) {
+    settlePending(isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error));
+    return isUserCancelledPurchase(error) ? cancelledOutcome() : failedOutcome(error);
   }
 }
 
 export async function restorePurchases(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   if (!(await ensureConnected())) return false;
-  if (IS_ANDROID) {
-    try {
-      const premium = await restoreAndroidPurchases();
-      notify(premium);
-      return premium;
-    } catch {
-      return false;
-    }
-  }
   try {
     const iap = await loadIap();
     await iap.restorePurchases();

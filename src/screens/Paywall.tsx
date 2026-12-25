@@ -1,17 +1,21 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Penguin from '../components/Penguin';
 import { C, cardShadow, serif } from '../theme';
 import {
   buyProduct,
-  getPaywallPlansSync,
-  prefetchProducts,
+  loadPackages,
   restorePurchases,
-  subscribePaywallPlans,
   type StoreProduct,
 } from '../purchases';
+import {
+  catalogStatusFromLoad,
+  shouldShowPurchasablePlans,
+  type PaywallCatalogStatus,
+} from '../engine/paywallProducts';
+import { RESTORE_NONE_MESSAGE, STORE_UNAVAILABLE_MESSAGE } from '../engine/purchaseOutcome';
 import {
   trackPaywallDismissed,
   trackPaywallShown,
@@ -22,12 +26,9 @@ import {
 } from '../analytics';
 import { PAYWALL_CLOSE_LABEL, PAYWALL_CLOSE_MIN_TOUCH_PT } from '../engine/paywallClose';
 
-/** Auto-renewing subscription disclosure (subscriptions only): App Store wording on iOS, Google Play wording on Android. */
-const IOS_DISCLOSURE =
+/** Apple-required auto-renewing subscription disclosure (subscriptions only). */
+export const SUBSCRIPTION_DISCLOSURE =
   'Subscriptions include a 7-day free trial when offered in your region. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
-const ANDROID_DISCLOSURE =
-  'Divi Mood is free with ads. Any Divi Plus plan removes all ads. Subscriptions include a 7-day free trial when offered in your region. Cancel any time in Google Play › Payments & subscriptions. Payment is charged to your Google Play account at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Lifetime is a one-time purchase and does not renew.';
-export const SUBSCRIPTION_DISCLOSURE = Platform.OS === 'android' ? ANDROID_DISCLOSURE : IOS_DISCLOSURE;
 
 const BENEFITS = [
   'Advanced insights and estimate meter',
@@ -46,7 +47,8 @@ export default function Paywall({
   placement?: PaywallPlacement;
   asScreen?: boolean;
 }) {
-  const [packages, setPackages] = useState<StoreProduct[]>(() => getPaywallPlansSync().plans);
+  const [packages, setPackages] = useState<StoreProduct[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<PaywallCatalogStatus>('loading');
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [note, setNote] = useState('');
@@ -55,46 +57,71 @@ export default function Paywall({
   const { height } = useWindowDimensions();
   const peng = height < 700 ? 108 : 148;
 
+  const applyCatalog = useCallback((live: StoreProduct[], unavailable: boolean) => {
+    const status = catalogStatusFromLoad({ loading: false, packages: live, unavailable });
+    setPackages(status === 'ready' ? live : []);
+    setCatalogStatus(status);
+  }, []);
+
+  const retryCatalog = useCallback(() => {
+    setCatalogStatus('loading');
+    setPackages([]);
+    setNote('');
+    void loadPackages().then(({ packages: live, unavailable }) => {
+      applyCatalog(live, unavailable);
+    });
+  }, [applyCatalog]);
+
   useEffect(() => {
     if (!visible) {
       shownLogged.current = false;
       return;
     }
     mountAt.current = Date.now();
-    setPackages(getPaywallPlansSync().plans);
-    setNote('');
-    void prefetchProducts();
-    return subscribePaywallPlans((plans) => {
-      setPackages(plans);
+    let active = true;
+    void loadPackages().then(({ packages: live, unavailable }) => {
+      if (!active) return;
+      applyCatalog(live, unavailable);
     });
-  }, [visible]);
+    return () => { active = false; };
+  }, [visible, applyCatalog]);
 
   useLayoutEffect(() => {
-    if (!visible || shownLogged.current || packages.length === 0) return;
+    if (!visible || shownLogged.current) return;
+    if (catalogStatus === 'loading') return;
     const loadMs = Math.max(0, Date.now() - (mountAt.current || Date.now()));
     trackPaywallShown(placement, loadMs);
     shownLogged.current = true;
-  }, [visible, packages, placement]);
+  }, [visible, catalogStatus, placement]);
+
+  const resetCatalogUi = () => {
+    setPackages([]);
+    setCatalogStatus('loading');
+    setNote('');
+  };
 
   const dismiss = () => {
     trackPaywallDismissed(placement);
+    resetCatalogUi();
     onClose();
   };
 
   const buy = async (pkg: StoreProduct) => {
+    if (!shouldShowPurchasablePlans(catalogStatus)) return;
     setBuyingId(pkg.id);
     setNote('');
     trackPurchaseStarted(pkg.id);
-    const ok = await buyProduct(pkg.id);
+    const outcome = await buyProduct(pkg.id);
     setBuyingId(null);
-    if (ok) {
+    if (outcome.status === 'success') {
       trackPurchaseCompleted(pkg.id);
       await onChanged();
+      resetCatalogUi();
       onClose();
-    } else {
-      void prefetchProducts();
-      setNote('The store did not finish that purchase. You can try again, or restore.');
+      return;
     }
+    if (outcome.status === 'cancelled') return;
+    Alert.alert('Purchase unavailable', outcome.message);
   };
 
   const restore = async () => {
@@ -104,9 +131,10 @@ export default function Paywall({
     if (ok) {
       trackPurchaseRestored();
       await onChanged();
+      resetCatalogUi();
       onClose();
     } else {
-      setNote('No active purchase was found to restore.');
+      Alert.alert('Restore Purchases', RESTORE_NONE_MESSAGE);
     }
   };
 
@@ -127,7 +155,7 @@ export default function Paywall({
         <ScrollView contentContainerStyle={s.scroll} bounces={false} showsVerticalScrollIndicator={false}>
           <Penguin level={5} size={peng} />
           <Text style={s.h}>Divi Mood Pro</Text>
-          <Text style={s.sub}>{Platform.OS === 'android' ? 'Remove all ads and unlock deeper insights. Period logging and manual dates stay free.' : 'Unlock deeper insights. Period logging and manual dates stay free.'}</Text>
+          <Text style={s.sub}>Unlock deeper insights. Period logging and manual dates stay free.</Text>
           <View style={[s.card, cardShadow]}>
             {BENEFITS.map((line) => (
               <Text key={line} style={s.item}>·  {line}</Text>
@@ -135,7 +163,23 @@ export default function Paywall({
             <Text style={s.fine}>{SUBSCRIPTION_DISCLOSURE}</Text>
           </View>
 
-          {packages.map((pkg) => {
+          {catalogStatus === 'loading' && (
+            <View style={s.stateBox} accessibilityLabel="Loading App Store plans">
+              <ActivityIndicator color={C.pink} />
+              <Text style={s.stateText}>Loading plans from the App Store…</Text>
+            </View>
+          )}
+
+          {catalogStatus === 'unavailable' && (
+            <View style={s.stateBox} accessibilityLabel="App Store plans unavailable">
+              <Text style={s.stateText}>{STORE_UNAVAILABLE_MESSAGE}</Text>
+              <Pressable onPress={retryCatalog} style={s.retry} accessibilityLabel="Retry loading plans">
+                <Text style={s.retryTxt}>Try again</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {shouldShowPurchasablePlans(catalogStatus) && packages.map((pkg) => {
             const buying = buyingId === pkg.id;
             return (
               <Pressable
@@ -167,7 +211,7 @@ export default function Paywall({
           </Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} accessibilityLabel="Terms of Use"><Text style={s.link}>Terms of Use</Text></Pressable>
           <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} accessibilityLabel="Privacy Policy"><Text style={s.link}>Privacy Policy</Text></Pressable>
-          <Pressable onPress={onClose} style={s.close} accessibilityLabel="Continue without Pro"><Text style={s.closeTxt}>Not now</Text></Pressable>
+          <Pressable onPress={() => { resetCatalogUi(); onClose(); }} style={s.close} accessibilityLabel="Continue without Pro"><Text style={s.closeTxt}>Not now</Text></Pressable>
         </ScrollView>
       </SafeAreaView>
     </LinearGradient>
@@ -201,6 +245,10 @@ const s = StyleSheet.create({
   card: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 22, padding: 16, marginTop: 16 },
   item: { color: C.ink, fontSize: 15, lineHeight: 22 },
   fine: { color: C.sub, fontSize: 12, marginTop: 12, lineHeight: 17 },
+  stateBox: { alignSelf: 'stretch', marginTop: 16, backgroundColor: '#fff', borderRadius: 20, padding: 18, alignItems: 'center', gap: 10 },
+  stateText: { color: C.sub, textAlign: 'center', lineHeight: 20 },
+  retry: { marginTop: 4, backgroundColor: C.solid, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 22, minHeight: 44, justifyContent: 'center' },
+  retryTxt: { color: '#fff', fontWeight: '800', fontSize: 15 },
   plan: { alignSelf: 'stretch', marginTop: 10, backgroundColor: '#fff', borderRadius: 20, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: 'transparent', minHeight: 72 },
   planOn: { borderColor: '#8EAAE8', backgroundColor: '#F4F7FF' },
   badge: { color: C.pink, fontSize: 11, fontWeight: '800', letterSpacing: 0.3, marginBottom: 4 },

@@ -1,11 +1,15 @@
 import { getPaywallPlansSync } from './purchasesCache';
-import { PRODUCT_ANNUAL } from './engine/entitlement';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null),
+  setItem: jest.fn(async () => undefined),
+}));
 
 describe('purchasesCache sync read', () => {
-  it('exposes plans on first read without awaiting StoreKit', () => {
+  it('does not expose hardcoded purchasable prices before StoreKit returns', () => {
     const { plans, source } = getPaywallPlansSync();
-    expect(plans.length).toBeGreaterThanOrEqual(4);
-    expect(plans[0].id).toBe(PRODUCT_ANNUAL);
-    expect(source === 'fallback' || source === 'cache').toBe(true);
+    expect(plans).toEqual([]);
+    expect(source).toBe('loading');
+    expect(plans.some((p) => /\$\d/.test(p.displayPrice))).toBe(false);
   });
 });

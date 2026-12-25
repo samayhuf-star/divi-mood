@@ -28,7 +28,7 @@ export function inviteMessage(): string {
 }
 
 const LINES: Record<MoodLevel, string> = {
-  6: 'is feeling spicy today',
+  6: 'is feeling playful today',
   5: 'is a Green Signal today',
   4: 'is Safe to Talk today',
   3: 'says Proceed Carefully today',

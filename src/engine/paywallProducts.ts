@@ -1,10 +1,7 @@
 import {
   PRODUCT_ANNUAL,
-  PRODUCT_LIFETIME,
-  PRODUCT_MONTHLY,
-  PRODUCT_WEEKLY,
-  SUGGESTED_PRICES,
   isLifetimeProduct,
+  isProProductId,
   sortProProducts,
 } from './entitlement';
 
@@ -20,48 +17,32 @@ export interface PaywallPlan {
   lifetime: boolean;
 }
 
-export type PaywallPriceSource = 'live' | 'cache' | 'fallback';
+export type PaywallPriceSource = 'loading' | 'live' | 'unavailable';
 
-/** Hard-coded USD plans for first paint before StoreKit responds. */
-export function fallbackPaywallPlans(): PaywallPlan[] {
-  const plans: PaywallPlan[] = [
-    {
-      id: PRODUCT_ANNUAL,
-      title: 'Divi Mood Pro Annual',
-      description: 'Best value · 7-day free trial',
-      displayPrice: SUGGESTED_PRICES[PRODUCT_ANNUAL].display,
-      annual: true,
-      lifetime: false,
-      introductoryOffer: '7-day free trial',
-    },
-    {
-      id: PRODUCT_MONTHLY,
-      title: 'Divi Mood Pro Monthly',
-      description: '7-day free trial, then monthly',
-      displayPrice: SUGGESTED_PRICES[PRODUCT_MONTHLY].display,
-      annual: false,
-      lifetime: false,
-      introductoryOffer: '7-day free trial',
-    },
-    {
-      id: PRODUCT_WEEKLY,
-      title: 'Divi Mood Pro Weekly',
-      description: '7-day free trial, then weekly',
-      displayPrice: SUGGESTED_PRICES[PRODUCT_WEEKLY].display,
-      annual: false,
-      lifetime: false,
-      introductoryOffer: '7-day free trial',
-    },
-    {
-      id: PRODUCT_LIFETIME,
-      title: 'Divi Mood Pro Lifetime',
-      description: 'Pay once, keep Pro forever',
-      displayPrice: SUGGESTED_PRICES[PRODUCT_LIFETIME].display,
-      annual: false,
-      lifetime: true,
-    },
-  ];
-  return sortProProducts(plans);
+export type PaywallCatalogStatus = 'loading' | 'ready' | 'unavailable';
+
+/** A plan may be shown as purchasable only when StoreKit returned a live price. */
+export function hasLiveStorePrice(plan: Pick<PaywallPlan, 'id' | 'displayPrice'>): boolean {
+  return isProProductId(plan.id) && typeof plan.displayPrice === 'string' && plan.displayPrice.trim().length > 0;
+}
+
+/** Keep only known Pro products that arrived from StoreKit with a display price. */
+export function livePaywallPlans(products: PaywallPlan[]): PaywallPlan[] {
+  return sortProProducts(products.filter(hasLiveStorePrice));
+}
+
+export function catalogStatusFromLoad(input: {
+  loading: boolean;
+  packages: PaywallPlan[];
+  unavailable: boolean;
+}): PaywallCatalogStatus {
+  if (input.loading) return 'loading';
+  if (input.unavailable || livePaywallPlans(input.packages).length === 0) return 'unavailable';
+  return 'ready';
+}
+
+export function shouldShowPurchasablePlans(status: PaywallCatalogStatus): boolean {
+  return status === 'ready';
 }
 
 /** Merge live StoreKit prices into existing rows without reordering or resizing. */
