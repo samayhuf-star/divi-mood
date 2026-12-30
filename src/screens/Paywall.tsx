@@ -15,7 +15,7 @@ import {
   shouldShowPurchasablePlans,
   type PaywallCatalogStatus,
 } from '../engine/paywallProducts';
-import { RESTORE_NONE_MESSAGE, STORE_UNAVAILABLE_MESSAGE } from '../engine/purchaseOutcome';
+import { restoreMessage, STORE_UNAVAILABLE_MESSAGE } from '../engine/purchaseOutcome';
 import {
   trackPaywallDismissed,
   trackPaywallShown,
@@ -28,7 +28,7 @@ import { PAYWALL_CLOSE_LABEL, PAYWALL_CLOSE_MIN_TOUCH_PT } from '../engine/paywa
 
 /** Apple-required auto-renewing subscription disclosure (subscriptions only). */
 export const SUBSCRIPTION_DISCLOSURE =
-  'Subscriptions include a 7-day free trial when offered in your region. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
+  'If a free trial is shown on a plan, it applies to that plan and turns into a paid subscription unless you cancel. Cancel any time in the App Store. Payment is charged to your Apple ID at confirmation. Purchase renews automatically unless you cancel at least 24 hours before the period ends. Renewal may be charged within 24 hours prior to period end. Lifetime is a one-time purchase and does not renew. Manage subscriptions in App Store account settings.';
 
 const BENEFITS = [
   'Advanced insights and estimate meter',
@@ -126,15 +126,15 @@ export default function Paywall({
 
   const restore = async () => {
     setRestoring(true);
-    const ok = await restorePurchases();
+    const outcome = await restorePurchases();
     setRestoring(false);
-    if (ok) {
+    if (outcome === 'restored') {
       trackPurchaseRestored();
       await onChanged();
       resetCatalogUi();
       onClose();
     } else {
-      Alert.alert('Restore Purchases', RESTORE_NONE_MESSAGE);
+      Alert.alert('Restore Purchases', restoreMessage(outcome));
     }
   };
 
@@ -190,16 +190,20 @@ export default function Paywall({
                 accessibilityLabel={`Start ${pkg.title}`}
               >
                 <View style={{ flex: 1 }}>
-                  {pkg.annual && <Text style={s.badge}>Best value · 7-day free trial</Text>}
+                  {!pkg.lifetime && (pkg.annual || !!pkg.introductoryOffer) && (
+                    <Text style={s.badge}>{[pkg.annual && 'Best value', pkg.introductoryOffer].filter(Boolean).join(' · ')}</Text>
+                  )}
                   {pkg.lifetime && <Text style={s.badge}>One-time purchase</Text>}
-                  {!pkg.annual && !pkg.lifetime && <Text style={s.badge}>7-day free trial</Text>}
                   <Text style={s.planTitle} numberOfLines={2}>{pkg.title}</Text>
                   <Text style={s.planSub} numberOfLines={2}>{pkg.description}</Text>
                 </View>
                 {buying ? (
                   <ActivityIndicator color={C.pink} accessibilityLabel="Processing purchase" />
                 ) : (
-                  <Text style={s.price}>{pkg.displayPrice}</Text>
+                  <View>
+                    <Text style={s.price}>{pkg.displayPrice}</Text>
+                    {!!pkg.billingPeriod && <Text style={s.period}>{pkg.billingPeriod}</Text>}
+                  </View>
                 )}
               </Pressable>
             );
@@ -255,6 +259,7 @@ const s = StyleSheet.create({
   planTitle: { color: C.ink, fontWeight: '800', fontSize: 16 },
   planSub: { color: C.sub, fontSize: 12, marginTop: 2 },
   price: { color: C.ink, fontWeight: '800', fontSize: 16, minWidth: 72, textAlign: 'right' },
+  period: { color: C.sub, fontSize: 12, textAlign: 'right' },
   note: { color: '#8E4A5C', marginTop: 12, textAlign: 'center' },
   restore: { marginTop: 18, alignSelf: 'stretch', backgroundColor: C.solid, borderRadius: 24, paddingVertical: 15, alignItems: 'center', minHeight: 48, justifyContent: 'center' },
   restoreTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },

@@ -6,6 +6,7 @@ import { useSoundSetting } from '../sound';
 import { useAlertSetting, useTipSetting } from '../notifications';
 import { openManageSubscriptions } from '../purchases';
 import { shareApp } from '../share';
+import { adPrivacyOptionsRequired, showAdPrivacyOptions } from '../ads/init';
 import DoctorSummary from '../components/DoctorSummary';
 import NotificationsSettings from './NotificationsSettings';
 import { exportDayLogsCsv } from '../exportData';
@@ -59,7 +60,10 @@ export default function Settings({
   const [bioAvailable, setBioAvailable] = useState(false);
   const [accent, setAccent] = useState<AccentTheme>(getAccentTheme());
 
+  const [adPrivacy, setAdPrivacy] = useState(false);
+
   useEffect(() => subscribeLock(setLock), []);
+  useEffect(() => { adPrivacyOptionsRequired().then(setAdPrivacy).catch(() => {}); }, []);
   useEffect(() => subscribeAccentTheme(setAccent), []);
   useEffect(() => {
     canUseBiometrics().then(setBioAvailable).catch(() => setBioAvailable(false));
@@ -131,7 +135,7 @@ export default function Settings({
             {profiles.length > 1 && <Pressable onPress={() => removeProfile(p.id)} accessibilityLabel={`Remove ${p.name}`}><Text style={s.danger}>Remove</Text></Pressable>}
           </View>
         ))}
-        <Text style={s.small}>Each person has their own penguin. Extra people are a monthly add-on.</Text>
+        <Text style={s.small}>Each person has their own penguin. One person is free; Divi Mood Pro covers up to five.</Text>
       </View>
 
       <View style={[s.card, cardShadow]}>
@@ -231,7 +235,7 @@ export default function Settings({
       </View>
 
       <View style={[s.card, cardShadow]}>
-        <Text style={s.title}>Theme {premium ? '' : '(Divi Plus)'}</Text>
+        <Text style={s.title}>Theme {premium ? '' : '(Divi Mood Pro)'}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
           {ACCENT_THEMES.map((t) => {
             const on = accent === t.id;
@@ -260,16 +264,16 @@ export default function Settings({
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Data</Text>
         <Pressable onPress={exportCsv} accessibilityLabel="Export CSV" style={s.outline}>
-          <Text style={s.outlineTxt}>{premium ? 'Export CSV' : 'Export CSV (Divi Plus)'}</Text>
+          <Text style={s.outlineTxt}>{premium ? 'Export CSV' : 'Export CSV (Divi Mood Pro)'}</Text>
         </Pressable>
         <Text style={s.small}>Share a CSV of moods, flow, symptoms, and notes. Stays local until you share it.</Text>
       </View>
 
       <View style={[s.card, cardShadow]}>
-        <Text style={s.title}>Divi Plus {premium ? '✓' : ''}</Text>
+        <Text style={s.title}>Divi Mood Pro {premium ? '✓' : ''}</Text>
         {!premium && (
-          <Pressable style={s.solid} onPress={onUnlock} accessibilityLabel="Try Divi Plus">
-            <Text style={s.solidTxt}>Try free for 7 days</Text>
+          <Pressable style={s.solid} onPress={onUnlock} accessibilityLabel="See Divi Mood Pro plans">
+            <Text style={s.solidTxt}>See plans</Text>
           </Pressable>
         )}
         <Pressable onPress={onRestore} style={{ paddingVertical: 10 }} accessibilityLabel="Restore purchases"><Text style={s.link}>Restore purchases</Text></Pressable>
@@ -278,10 +282,11 @@ export default function Settings({
 
       <View style={[s.card, cardShadow]}>
         <Text style={s.title}>Your privacy</Text>
-        <Text style={s.small}>Logs stay on this phone. No account, no ads, and no selling of cycle data.</Text>
+        <Text style={s.small}>Your mood, cycle and journal logs stay on this phone. No account is needed. The free version shows ads from Google AdMob; Divi Mood Pro removes them. Your logs are not used for ads and are not sold. App usage events go to Firebase, and reminder on/off choices go to OneSignal.</Text>
         <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/privacy')} style={s.linkHit}><Text style={s.link}>Privacy policy</Text></Pressable>
         <Pressable onPress={() => Linking.openURL('https://klenzer.online/divi-mood/terms')} style={s.linkHit}><Text style={s.link}>Terms of use</Text></Pressable>
         <Pressable onPress={() => Linking.openURL('mailto:samayhuf@gmail.com')} style={s.linkHit}><Text style={s.link}>Contact support</Text></Pressable>
+        {adPrivacy && <Pressable onPress={() => { void showAdPrivacyOptions(); }} style={s.linkHit} accessibilityLabel="Ad privacy choices"><Text style={s.link}>Ad privacy choices</Text></Pressable>}
         {confirm ? (
           <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
             <Pressable onPress={() => { wipe(); setConfirm(false); }}><Text style={s.danger}>Yes, reset everything</Text></Pressable>
@@ -297,6 +302,9 @@ export default function Settings({
         <Text style={s.small}>
           Divi Mood is for general wellness tracking. Phase dates, mood tendencies, the estimate meter, and reminders are not medical advice, not a diagnosis, and not a method of birth control. Estimates can be wrong, especially when cycles vary.
         </Text>
+        <Text style={s.small}>Dates are calendar estimates that place ovulation about 14 days before the next period. Read more:</Text>
+        <Pressable onPress={() => Linking.openURL('https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/')} style={s.linkHit}><Text style={s.link}>NHS: fertility in the menstrual cycle</Text></Pressable>
+        <Pressable onPress={() => Linking.openURL('https://womenshealth.gov/menstrual-cycle/your-menstrual-cycle')} style={s.linkHit}><Text style={s.link}>womenshealth.gov: your menstrual cycle</Text></Pressable>
       </View>
     </ScrollView>
   );

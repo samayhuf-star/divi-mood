@@ -5,7 +5,7 @@ export type AppRoute = 'loading' | 'onboarding' | 'paywall' | 'setup' | 'app';
 
 /**
  * Post-onboarding route.
- * Pastel intro first, then an optional dismissible Divi Plus paywall.
+ * Pastel intro first, then an optional dismissible Divi Mood Pro paywall.
  * Core logging stays free — entitlement is never required to reach setup or Home.
  */
 export function appRoute(input: {

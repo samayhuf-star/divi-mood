@@ -58,7 +58,7 @@ export default function Insights({ premium, onUnlock }: { premium: boolean; onUn
               <Text style={s.reason}>{risk.reason}</Text>
             </>
           ) : (
-            <Lock onPress={onUnlock} title="Unlock with Divi Plus" />
+            <Lock onPress={onUnlock} title="Unlock with Divi Mood Pro" />
           )}
           <Text style={s.warn}>A calendar-based estimate. {ESTIMATE} Not a method of birth control. “Very low” never means zero.</Text>
         </View>
@@ -122,7 +122,7 @@ function Lock({ onPress, title }: { onPress: () => void; title: string }) {
     <Pressable onPress={onPress} style={s.lock} accessibilityLabel={title}>
       <Text style={{ fontSize: 28 }}>🔒</Text>
       <Text style={{ color: C.ink, fontWeight: '800', marginTop: 4 }}>{title}</Text>
-      <Text style={{ color: C.sub, marginTop: 2 }}>7-day free trial</Text>
+      <Text style={{ color: C.sub, marginTop: 2 }}>Part of Divi Mood Pro</Text>
     </Pressable>
   );
 }

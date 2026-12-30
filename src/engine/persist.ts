@@ -37,6 +37,19 @@ export interface StoredData {
   activeId: string;
 }
 
+/**
+ * Finish setup. A returning user who sees the intro again after an update keeps every
+ * saved person; only a new or reset install gets the person built from the answers.
+ */
+export function completeSetup<T extends { onboarded: boolean; onboardingVersion: number; profiles: { id: string }[]; activeId: string }>(
+  data: T,
+  person: T['profiles'][number],
+  version: number,
+): T {
+  if (data.onboarded && data.profiles.length > 0) return { ...data, onboardingVersion: version };
+  return { ...data, onboarded: true, onboardingVersion: version, profiles: [person], activeId: person.id };
+}
+
 export function freshData(): StoredData {
   return { onboarded: false, disclaimerAccepted: false, onboardingVersion: 0, profiles: [], activeId: '' };
 }

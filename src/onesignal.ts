@@ -19,8 +19,8 @@ export function initOneSignal(): void {
   import('react-native-onesignal')
     .then(({ OneSignal }) => {
       OneSignal.initialize(appId);
-      // Permission is requested gently later; do not spam the system prompt at cold start.
-      OneSignal.Notifications.requestPermission(false).catch(() => {});
+      // Never ask for notification permission here. The onboarding step and reminder settings
+      // ask, and a second system alert at launch can hide the App Tracking prompt.
       OneSignalMod = OneSignal;
       started = true;
     })

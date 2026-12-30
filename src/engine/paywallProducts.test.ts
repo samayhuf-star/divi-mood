@@ -1,11 +1,14 @@
 import { PRODUCT_ANNUAL, PRODUCT_LIFETIME, PRODUCT_MONTHLY, PRODUCT_WEEKLY } from './entitlement';
 import {
+  billingPeriodLabel,
   catalogStatusFromLoad,
+  freeTrialLabel,
   hasLiveStorePrice,
   livePaywallPlans,
   mapRawStoreProduct,
   mergePaywallPlans,
   shouldShowPurchasablePlans,
+  withTrialEligibility,
   type PaywallPlan,
 } from './paywallProducts';
 
@@ -84,5 +87,32 @@ describe('paywall catalog loading', () => {
     );
     expect(merged[0].displayPrice).toBe('€32,99');
     expect(merged[1].displayPrice).toBe('…');
+  });
+});
+
+describe('offers come from the store', () => {
+  const trial = { type: 'introductory', paymentMode: 'free-trial', period: { unit: 'week', value: 1 }, periodCount: 1 };
+
+  it('shows a trial only when StoreKit returns a free-trial offer', () => {
+    expect(freeTrialLabel([trial])).toBe('7-day free trial');
+    expect(freeTrialLabel([{ ...trial, period: { unit: 'day', value: 3 } }])).toBe('3-day free trial');
+    expect(freeTrialLabel([{ ...trial, paymentMode: 'pay-up-front' }])).toBeUndefined();
+    expect(freeTrialLabel([{ ...trial, type: 'promotional' }])).toBeUndefined();
+    expect(freeTrialLabel([])).toBeUndefined();
+    expect(freeTrialLabel(null)).toBeUndefined();
+  });
+
+  it('shows how often each plan bills', () => {
+    expect(billingPeriodLabel('week', '1')).toBe('per week');
+    expect(billingPeriodLabel('day', '7')).toBe('per week');
+    expect(billingPeriodLabel('month', '3')).toBe('per 3 months');
+    expect(billingPeriodLabel('empty', '0')).toBeUndefined();
+  });
+
+  it('hides the trial from an Apple ID that already used it', () => {
+    const plan = livePlan(PRODUCT_ANNUAL, '$29.99', { introductoryOffer: '7-day free trial', subscriptionGroupId: 'g' });
+    expect(withTrialEligibility([plan], { g: true })[0].introductoryOffer).toBe('7-day free trial');
+    expect(withTrialEligibility([plan], { g: false })[0].introductoryOffer).toBeUndefined();
+    expect(withTrialEligibility([plan], {})[0].introductoryOffer).toBeUndefined();
   });
 });

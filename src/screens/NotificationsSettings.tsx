@@ -86,7 +86,7 @@ export default function NotificationsSettings({
       if (status !== 'granted' && Platform.OS !== 'web') {
         Alert.alert(
           'Turn on reminders?',
-          'Divi can send gentle local reminders for periods, fertile days, and daily check-ins. Nothing leaves this phone.',
+          'Divi can send gentle local reminders for periods, fertile days, and daily check-ins. Your cycle dates stay on this phone.',
           [
             { text: 'Not now', style: 'cancel' },
             {
@@ -112,7 +112,7 @@ export default function NotificationsSettings({
       </Pressable>
       <Text style={s.h}>Notifications</Text>
       <Text style={s.sub}>
-        Helpful reminders (period expected, fertile window, daily mood) stay on this phone — at most a few a day. OneSignal is used for delivery identity; we do not also push the same alerts remotely. {ESTIMATE}
+        Helpful reminders (period expected, fertile window, daily mood) stay on this phone — at most a few a day. OneSignal receives which reminders are on or off, not your dates or logs. {ESTIMATE}
       </Text>
       {perm === 'denied' && (
         <View style={s.warn}>
@@ -144,11 +144,11 @@ export default function NotificationsSettings({
           />
         )}
         {!premium && prefs.dailyLog && (
-          <Text style={s.hint}>Custom reminder times are Divi Plus. The default evening time stays free.</Text>
+          <Text style={s.hint}>Custom reminder times are part of Divi Mood Pro. The default evening time stays free.</Text>
         )}
         <Toggle
           label="Pill reminder (optional)"
-          hint={premium ? undefined : 'Divi Plus'}
+          hint={premium ? undefined : 'Divi Mood Pro'}
           on={prefs.pill}
           onPress={() => requirePro(() => toggle('pill', !prefs.pill))}
         />

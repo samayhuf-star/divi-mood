@@ -12,6 +12,7 @@ import { useStore, type Mode, type NewPerson } from '../store';
 import {
   MOOD_GOAL_OPTIONS,
   ONBOARDING_STEP_COUNT,
+  nextOnboardingStep,
   onboardingStepMeta,
   type MoodGoalId,
 } from '../engine/onboardingFlow';
@@ -51,7 +52,8 @@ export default function Onboarding({
 }: {
   onDone: () => void;
 }) {
-  const { finishOnboarding, acceptDisclaimer, completePastelOnboarding } = useStore();
+  const { finishOnboarding, acceptDisclaimer, completePastelOnboarding, onboarded, profiles } = useStore();
+  const hasSavedData = onboarded && profiles.length > 0;
   const [step, setStep] = useState(0);
   const [who, setWho] = useState<Mode>('self');
   const [name, setName] = useState('Me');
@@ -73,8 +75,8 @@ export default function Onboarding({
     trackOnboardingStep(meta.index);
   }, [step, meta.index]);
 
-  const advance = () => setStep((s) => Math.min(s + 1, ONBOARDING_STEP_COUNT - 1));
-  const back = () => setStep((s) => Math.max(s - 1, 0));
+  const advance = () => setStep((s) => nextOnboardingStep(s, 1, hasSavedData));
+  const back = () => setStep((s) => nextOnboardingStep(s, -1, hasSavedData));
 
   const toggleGoal = (id: MoodGoalId) => {
     setGoals((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));

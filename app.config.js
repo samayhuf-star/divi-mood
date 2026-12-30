@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const admob = require('./admob.config.js');
+const { assertReleaseReady } = require('./release-guard.js');
 
 /** Google-recommended SKAdNetwork identifiers for AdMob (update periodically). */
 const SK_AD_NETWORK_ITEMS = [
@@ -65,6 +66,7 @@ const ATT_USAGE =
  * AdMob app IDs come from admob.config.js (TEST IDs until replaced).
  */
 module.exports = ({ config }) => {
+  assertReleaseReady({ root: __dirname, admob, oneSignalAppId: config.extra?.oneSignalAppId });
   const iosPlist = path.join(__dirname, 'GoogleService-Info.plist');
   const androidJson = path.join(__dirname, 'google-services.json');
   const ios = { ...config.ios };

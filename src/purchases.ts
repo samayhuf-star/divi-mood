@@ -8,13 +8,15 @@ import {
   personSlots,
   sortProProducts,
 } from './engine/entitlement';
-import { livePaywallPlans, mapRawStoreProduct } from './engine/paywallProducts';
+import { livePaywallPlans, mapRawStoreProduct, withTrialEligibility, type PaywallPlan } from './engine/paywallProducts';
+import { withTimeout } from './engine/withTimeout';
 import {
   cancelledOutcome,
   failedOutcome,
   isUserCancelledPurchase,
   successOutcome,
   type PurchaseOutcome,
+  type RestoreOutcome,
 } from './engine/purchaseOutcome';
 import {
   getPaywallPlansSync,
@@ -39,6 +41,9 @@ export type { PurchaseOutcome };
 
 type PurchaseLike = { productId?: string | null; id?: string | null };
 type EntitlementListener = (premium: boolean, slots: number) => void;
+
+/** The store can hang with no network. Give up so the paywall offers Try again. */
+const STORE_TIMEOUT_MS = 15_000;
 
 let configured = false;
 let connecting: Promise<boolean> | null = null;
@@ -72,7 +77,7 @@ async function ensureConnected(): Promise<boolean> {
   connecting = (async () => {
     try {
       const iap = await loadIap();
-      const ok = await iap.initConnection();
+      const ok = await withTimeout(iap.initConnection(), STORE_TIMEOUT_MS, false);
       if (!ok) return false;
       if (!purchaseSub) {
         purchaseSub = iap.purchaseUpdatedListener((purchase) => {
@@ -80,10 +85,13 @@ async function ensureConnected(): Promise<boolean> {
             try {
               await iap.finishTransaction({ purchase, isConsumable: false });
             } catch { /* best-effort finish */ }
-            const premium = await isPremium();
+            const id = purchase.productId ?? '';
+            // StoreKit just confirmed the plan being bought, so do not depend on a second
+            // lookup that can lag and report a paid purchase as failed.
+            const bought = pendingBuy?.productId === id && purchase.purchaseState === 'purchased';
+            const premium = bought || await isPremium();
             notify(premium);
             if (pendingBuy) {
-              const id = purchase.productId ?? '';
               const match = !pendingBuy.productId || id === pendingBuy.productId || hasProEntitlement([id]);
               settlePending(match && premium ? successOutcome() : failedOutcome({ code: 'purchase-error' }));
             }
@@ -192,19 +200,33 @@ export async function openCustomerCenter(): Promise<void> {
   return openManageSubscriptions();
 }
 
+/** Show a trial only when StoreKit says this Apple ID can still use it. */
+async function checkTrials(plans: PaywallPlan[]): Promise<PaywallPlan[]> {
+  if (Platform.OS !== 'ios') return plans;
+  const groups = [...new Set(plans.filter((p) => p.introductoryOffer).map((p) => p.subscriptionGroupId))];
+  const eligible: Record<string, boolean> = {};
+  const iap = await loadIap();
+  await Promise.all(groups.map(async (id) => {
+    if (!id) return;
+    eligible[id] = await withTimeout(iap.isEligibleForIntroOfferIOS(id).catch(() => false), STORE_TIMEOUT_MS, false);
+  }));
+  return withTrialEligibility(plans, eligible);
+}
+
 export async function loadPackages(): Promise<{ packages: StoreProduct[]; unavailable: boolean }> {
   if (Platform.OS === 'web') return { packages: [], unavailable: true };
   if (!(await ensureConnected())) return { packages: [], unavailable: true };
   try {
     const iap = await loadIap();
+    // Loaded separately so one failed request cannot hide the plans that did load.
     const [subs, inApp] = await Promise.all([
-      iap.fetchProducts({ skus: [...PRO_SUBSCRIPTION_IDS], type: 'subs' }),
-      iap.fetchProducts({ skus: [PRODUCT_LIFETIME], type: 'in-app' }),
+      withTimeout(iap.fetchProducts({ skus: [...PRO_SUBSCRIPTION_IDS], type: 'subs' }).catch(() => null), STORE_TIMEOUT_MS, null),
+      withTimeout(iap.fetchProducts({ skus: [PRODUCT_LIFETIME], type: 'in-app' }).catch(() => null), STORE_TIMEOUT_MS, null),
     ]);
     const combined = [...(subs ?? []), ...(inApp ?? [])].map((p) =>
       mapRawStoreProduct(p as { id: string; title: string; description: string; displayPrice: string; currency?: string }),
     );
-    const list = livePaywallPlans(sortProProducts(combined));
+    const list = await checkTrials(livePaywallPlans(sortProProducts(combined)));
     return { packages: list, unavailable: list.length === 0 };
   } catch {
     return { packages: [], unavailable: true };
@@ -252,16 +274,16 @@ export async function buyProduct(productId: string): Promise<PurchaseOutcome> {
   }
 }
 
-export async function restorePurchases(): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
-  if (!(await ensureConnected())) return false;
+export async function restorePurchases(): Promise<RestoreOutcome> {
+  if (Platform.OS === 'web') return 'failed';
+  if (!(await ensureConnected())) return 'failed';
   try {
     const iap = await loadIap();
     await iap.restorePurchases();
     const premium = await isPremium();
     notify(premium);
-    return premium;
+    return premium ? 'restored' : 'none';
   } catch {
-    return false;
+    return 'failed';
   }
 }

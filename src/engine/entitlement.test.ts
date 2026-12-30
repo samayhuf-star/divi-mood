@@ -44,7 +44,13 @@ describe('hasProEntitlement', () => {
   });
 
   it('ignores unrelated product ids', () => {
-    expect(hasProEntitlement(['com.samay.wifeymood.people_2', 'divi_plus_yearly'])).toBe(false);
+    expect(hasProEntitlement(['com.samay.wifeymood.people_2', 'other_app_yearly'])).toBe(false);
+  });
+
+  it('keeps Pro for people who bought Divi Plus in an older version, without selling it', () => {
+    expect(hasProEntitlement(['divi_plus_yearly'])).toBe(true);
+    expect(hasProEntitlement(['divi_plus_lifetime'])).toBe(true);
+    expect(isProProductId('divi_plus_yearly')).toBe(false);
   });
 });
 
