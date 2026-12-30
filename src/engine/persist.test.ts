@@ -1,4 +1,4 @@
-import { freshData, migrate, RESET_KEYS, DATA_KEY, TIPS_KEY, REMINDERS_KEY, LOCK_KEY, ALERTS_KEY } from './persist';
+import { completeSetup, freshData, migrate, RESET_KEYS, DATA_KEY, TIPS_KEY, REMINDERS_KEY, LOCK_KEY, ALERTS_KEY } from './persist';
 
 describe('local data compatibility', () => {
   it('keeps a 1.0.0 single-person save: moods, cycle logs, and settings', () => {
@@ -67,6 +67,35 @@ describe('local data compatibility', () => {
     expect(migrate(null)).toEqual(freshData());
     expect(migrate('nope')).toEqual(freshData());
     expect(migrate({ onboarded: false })).toEqual(freshData());
+  });
+});
+
+describe('completeSetup', () => {
+  const settings = { cycleLength: 28, periodLength: 5, lutealLength: 14 };
+  const person = migrate({ onboarded: true, activeId: 'new', profiles: [{ id: 'new', name: 'New', mode: 'self', settings }] }).profiles[0];
+
+  it('keeps every saved person when 1.1.0 users see the intro again', () => {
+    const saved = migrate({
+      onboarded: true,
+      disclaimerAccepted: true,
+      onboardingVersion: 2,
+      activeId: 'b',
+      profiles: [
+        { id: 'a', name: 'Me', mode: 'self', flows: { '2026-01-01': 'heavy' }, moods: { '2026-01-02': 4 }, settings },
+        { id: 'b', name: 'Alex', mode: 'partner', flows: {}, moods: { '2026-02-02': 2 }, notes: { '2026-02-02': 'Quiet' }, settings },
+      ],
+    });
+    const done = completeSetup(saved, person, 3);
+    expect(done.profiles).toEqual(saved.profiles);
+    expect(done.activeId).toBe('b');
+    expect(done.onboardingVersion).toBe(3);
+  });
+
+  it('creates the first person on a new or reset install', () => {
+    const done = completeSetup(freshData(), person, 3);
+    expect(done.onboarded).toBe(true);
+    expect(done.profiles).toEqual([person]);
+    expect(done.activeId).toBe('new');
   });
 });
 

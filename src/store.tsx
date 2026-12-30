@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_SETTINGS, type CycleSettings, type DateStr, type MoodLevel, addDays, diffDays } from './engine/cycle';
 import type { Flow } from './theme';
 import { cancelAllMoodAlerts, clearTipPreference, clearReminderPrefs } from './notifications';
-import { DATA_KEY, freshData, migrate, RESET_KEYS, type StoredData } from './engine/persist';
+import { completeSetup, DATA_KEY, freshData, migrate, RESET_KEYS, type StoredData } from './engine/persist';
 import { ONBOARDING_VERSION, markPastelOnboarding } from './engine/onboardingFlow';
 import { logPeriodEndOnDay, logPeriodStartDays } from './engine/periodDays';
 import {
@@ -250,7 +250,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         profiles: d.profiles.map((p) => (p.id === id ? { ...makeProfile({ ...np, mode: p.mode }), id: p.id } : p)),
       })),
       renameProfile: (id, name) => update((d) => ({ ...d, profiles: d.profiles.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)) })),
-      finishOnboarding: (np) => update((d) => { const pr = makeProfile(np); return { ...d, onboarded: true, onboardingVersion: ONBOARDING_VERSION, profiles: [pr], activeId: pr.id }; }),
+      finishOnboarding: (np) => update((d) => completeSetup(d, makeProfile(np), ONBOARDING_VERSION)),
       completePastelOnboarding: () => update((d) => markPastelOnboarding(d)),
       acceptDisclaimer: () => update((d) => ({ ...d, disclaimerAccepted: true })),
       wipe: () => {

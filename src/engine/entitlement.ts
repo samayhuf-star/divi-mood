@@ -15,6 +15,13 @@ export const PRODUCT_LIFETIME = 'com.samay.wifeymood.pro.lifetime';
 
 export const PRO_SUBSCRIPTION_IDS = [PRODUCT_WEEKLY, PRODUCT_MONTHLY, PRODUCT_ANNUAL] as const;
 export const PRO_PRODUCT_IDS = [...PRO_SUBSCRIPTION_IDS, PRODUCT_LIFETIME] as const;
+/** Sold by 1.1.0 and earlier (Divi Plus). Never offered for sale here, but buyers keep Pro. */
+export const LEGACY_PRO_PRODUCT_IDS = [
+  'divi_plus_weekly',
+  'divi_plus_monthly',
+  'divi_plus_yearly',
+  'divi_plus_lifetime',
+] as const;
 export type ProProductId = (typeof PRO_PRODUCT_IDS)[number];
 
 /** Suggested App Store prices (set in ASC). */
@@ -59,7 +66,7 @@ export function isSubscriptionProductId(id: string): boolean {
 
 /** True when any active StoreKit purchase maps to a Pro product. */
 export function hasProEntitlement(productIds: readonly string[]): boolean {
-  return productIds.some((id) => isProProductId(id));
+  return productIds.some((id) => isProProductId(id) || (LEGACY_PRO_PRODUCT_IDS as readonly string[]).includes(id));
 }
 
 export function personSlots(entitled: boolean): number {

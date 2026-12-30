@@ -23,7 +23,7 @@ import { appRoute } from './src/engine/gate';
 import { shouldShowCycleMilestonePaywall } from './src/engine/entitlement';
 import { syncWidget } from './src/widgetSync';
 import { getSlots, initPurchases, isPremium, onEntitlementChange, restorePurchases } from './src/purchases';
-import { RESTORE_NONE_MESSAGE } from './src/engine/purchaseOutcome';
+import { restoreMessage } from './src/engine/purchaseOutcome';
 import { initOneSignal } from './src/onesignal';
 import { initAnalytics, trackOnboardingComplete, trackOnboardingStart, type PaywallPlacement } from './src/analytics';
 import { getLockSettings, isLockLoaded, subscribeLock } from './src/appLock';
@@ -80,6 +80,8 @@ function Root() {
     initAds();
     loadAdRemoteConfig();
     void loadAdSessionState();
+    // Do not leave the user on a spinner if the store never answers.
+    const entitlementTimer = setTimeout(() => setEntitlementReady(true), 8000);
     if (Platform.OS !== 'web') {
       isPremium().then((p) => { setPremium(p); setEntitlementReady(true); }).catch(() => setEntitlementReady(true));
       getSlots().then(setSlots);
@@ -87,6 +89,7 @@ function Root() {
     const offEntitlement = onEntitlementChange((p, n) => { setPremium(p); setSlots(n); });
     return () => {
       cancelAnimationFrame(prefetchFrame);
+      clearTimeout(entitlementTimer);
       offEntitlement();
     };
   }, []);
@@ -175,11 +178,13 @@ function Root() {
     setAdding(true);
   };
   const restore = async () => {
-    if (await restorePurchases()) {
+    const outcome = await restorePurchases();
+    if (outcome === 'restored') {
       setPremium(true);
+      Alert.alert('Restore Purchases', 'Divi Mood Pro is active.');
       return;
     }
-    Alert.alert('Restore Purchases', RESTORE_NONE_MESSAGE);
+    Alert.alert('Restore Purchases', restoreMessage(outcome));
   };
 
   const dismissPostOnboardingPaywall = () => {

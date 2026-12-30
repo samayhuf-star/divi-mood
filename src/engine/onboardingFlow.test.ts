@@ -6,12 +6,21 @@ import {
   PASTEL_SLIDES,
   RETIRED_ONBOARDING_TITLES,
   markPastelOnboarding,
+  nextOnboardingStep,
   onboardingStepMeta,
   onboardingView,
   shouldShowPastelOnboarding,
 } from './onboardingFlow';
 
 describe('onboarding flow v3', () => {
+  it('asks new users every question and skips setup questions for people with saved logs', () => {
+    expect(nextOnboardingStep(0, 1, false)).toBe(1);
+    const next = nextOnboardingStep(0, 1, true);
+    expect(onboardingStepMeta(next).kind).toBe('moodGoals');
+    expect(nextOnboardingStep(next, -1, true)).toBe(0);
+    expect(nextOnboardingStep(9, 1, true)).toBe(9);
+  });
+
   it('has ten guided steps ending at the paywall', () => {
     expect(ONBOARDING_STEP_COUNT).toBe(10);
     expect(onboardingStepMeta(0).kind).toBe('welcome');

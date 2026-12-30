@@ -137,6 +137,15 @@ const STEPS: Omit<OnboardingStepMeta, 'index'>[] = [
   },
 ];
 
+const SETUP_KINDS: readonly OnboardingStepKind[] = ['who', 'lastPeriod', 'cycleLength', 'periodLength'];
+
+/** Next step index. People with saved logs skip the setup questions, because their data is kept. */
+export function nextOnboardingStep(step: number, dir: 1 | -1, hasSavedData: boolean): number {
+  let next = step + dir;
+  while (hasSavedData && next > 0 && next < STEPS.length - 1 && SETUP_KINDS.includes(STEPS[next].kind)) next += dir;
+  return Math.min(Math.max(next, 0), STEPS.length - 1);
+}
+
 export function shouldShowPastelOnboarding(data: { onboardingVersion?: number }): boolean {
   return (data.onboardingVersion ?? 0) < ONBOARDING_VERSION;
 }

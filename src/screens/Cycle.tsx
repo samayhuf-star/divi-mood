@@ -193,9 +193,9 @@ export default function Cycle({
           <Pressable onPress={onUnlock} style={[s.card, cardShadow]} accessibilityLabel="Unlock predictions history">
             <Text style={s.cardTitle}>Predictions history</Text>
             <Text style={{ color: C.sub, fontSize: 13, lineHeight: 18 }}>
-              Averages and past cycles unlock with Divi Plus. Logging periods stays free.
+              Averages and past cycles unlock with Divi Mood Pro. Logging periods stays free.
             </Text>
-            <Text style={s.link}>Try Divi Plus  ›</Text>
+            <Text style={s.link}>See Divi Mood Pro  ›</Text>
             {rewardedOfferAvailable(premium) && (
               <Pressable
                 onPress={watchForHistory}

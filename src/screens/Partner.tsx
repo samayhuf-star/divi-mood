@@ -66,7 +66,7 @@ export default function Partner({
         <SpringPress block onPress={onAdd} accessibilityLabel="Add a person" style={s.ghost}>
           <Text style={s.ghostTxt}>Add a person</Text>
         </SpringPress>
-        <Text style={s.small}>Extra people are a monthly add-on.</Text>
+        <Text style={s.small}>One person is free. Divi Mood Pro covers up to five.</Text>
       </View>
 
       <View style={[s.card, cardShadow]}>

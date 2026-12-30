@@ -51,4 +51,26 @@ describe('iOS App Review config', () => {
     expect(ads?.[1].skAdNetworkItems).toEqual(expect.arrayContaining(['cstr6suwn9.skadnetwork']));
     expect(att?.[1].userTrackingPermission).toBe(ads?.[1].userTrackingUsageDescription);
   });
+
+  it('declares the data the ad, analytics and push SDKs collect, in both copies', () => {
+    const declared = app.ios.privacyManifests.NSPrivacyCollectedDataTypes.map((d: any) => d.NSPrivacyCollectedDataType);
+    const privacyInfo = fs.readFileSync(path.join(root, 'PrivacyInfo.xcprivacy'), 'utf8');
+    expect(declared.length).toBeGreaterThan(0);
+    for (const type of declared) expect(privacyInfo).toContain(`<string>${type}</string>`);
+    expect(declared).toEqual(expect.arrayContaining([
+      'NSPrivacyCollectedDataTypeDeviceID',
+      'NSPrivacyCollectedDataTypeAdvertisingData',
+      'NSPrivacyCollectedDataTypeProductInteraction',
+    ]));
+  });
+
+  it('does not claim to be ad-free, sell the old plan name, or promise a trial the store did not offer', () => {
+    const files = ['App.tsx', ...['Settings', 'Paywall', 'Insights', 'Cycle', 'Partner', 'NotificationsSettings', 'Onboarding'].map((f) => `src/screens/${f}.tsx`)];
+    const text = [...files, 'store/metadata/en-US/description.txt'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+    expect(text).not.toMatch(/no ads|Divi Plus|free for 7 days|7-day free trial|monthly add-on|everything stays on/i);
+  });
+
+  it('does not ask for notifications at launch, where it can hide the App Tracking prompt', () => {
+    expect(fs.readFileSync(path.join(root, 'src/onesignal.ts'), 'utf8')).not.toContain('requestPermission(');
+  });
 });

@@ -58,6 +58,12 @@ export const RESTORE_NONE_MESSAGE =
 export const RESTORE_FAILED_MESSAGE =
   'Purchases could not be restored right now. Check your connection and try again.';
 
+export type RestoreOutcome = 'restored' | 'none' | 'failed';
+
+export function restoreMessage(outcome: Exclude<RestoreOutcome, 'restored'>): string {
+  return outcome === 'none' ? RESTORE_NONE_MESSAGE : RESTORE_FAILED_MESSAGE;
+}
+
 /** User-facing copy for a real purchase failure. Never used for cancellations. */
 export function purchaseFailureMessage(error?: unknown): string {
   const code = codeFrom(error);
