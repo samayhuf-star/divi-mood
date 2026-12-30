@@ -19,6 +19,7 @@ import { trackOnboardingStep } from '../analytics';
 import { addDays, diffDays, parse, todayStr, type DateStr, type MoodLevel, DEFAULT_SETTINGS } from '../engine/cycle';
 import { messageIdeas } from '../engine/messages';
 import { syncOneSignalReminderTags } from '../onesignal';
+import { recordPushAllowed } from '../pushChoice';
 import { DEFAULT_REMINDER_PREFS } from '../engine/reminders';
 
 const Pill = ({ label, onPress, pale, ghost }: { label: string; onPress: () => void; pale?: boolean; ghost?: boolean }) => (
@@ -97,6 +98,7 @@ export default function Onboarding({
     try {
       const { status } = await Notifications.requestPermissionsAsync();
       const granted = status === 'granted';
+      if (granted) await recordPushAllowed();
       syncOneSignalReminderTags({
         periodExpected: granted,
         fertileWindow: granted,

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, ESTIMATE, cardShadow, serif } from '../theme';
 import { notificationPermission, requestNotificationPermission, useReminderPrefs } from '../notifications';
+import { recordPushAllowed } from '../pushChoice';
+import { initOneSignal } from '../onesignal';
 
 function Toggle({ label, hint, on, onPress }: { label: string; hint?: string; on: boolean; onPress: () => void }) {
   return (
@@ -74,8 +76,11 @@ export default function NotificationsSettings({
   const ensurePermission = async (): Promise<boolean> => {
     if (Platform.OS === 'web') return false;
     const status = await notificationPermission();
-    if (status === 'granted') { setPerm('granted'); return true; }
-    const ok = await requestNotificationPermission();
+    const ok = status === 'granted' || await requestNotificationPermission();
+    if (ok) {
+      await recordPushAllowed();
+      initOneSignal(); // Android connects only from here on; already running on iPhone.
+    }
     setPerm(ok ? 'granted' : await notificationPermission());
     return ok;
   };
@@ -86,7 +91,7 @@ export default function NotificationsSettings({
       if (status !== 'granted' && Platform.OS !== 'web') {
         Alert.alert(
           'Turn on reminders?',
-          'Divi can send gentle local reminders for periods, fertile days, and daily check-ins. Nothing leaves this phone.',
+          'Divi can send gentle local reminders for periods, fertile days, and daily check-ins. Your cycle dates stay on this phone.',
           [
             { text: 'Not now', style: 'cancel' },
             {

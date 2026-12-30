@@ -7,6 +7,7 @@ import { parse, todayStr } from './engine/cycle';
 import { capNotificationsPerDay } from './engine/notificationCap';
 import { planWellnessTips } from './engine/wellnessTips';
 import { ALERTS_KEY, REMINDERS_KEY, TIPS_KEY } from './engine/persist';
+import { clearPushChoice } from './pushChoice';
 import {
   DEFAULT_REMINDER_PREFS,
   mergeReminderPrefs,
@@ -134,7 +135,14 @@ export function clearTipPreference(): void {
 export function clearReminderPrefs(): void {
   reminderPrefs = { ...DEFAULT_REMINDER_PREFS };
   AsyncStorage.removeItem(REMINDERS_KEY).catch(() => {});
+  clearPushChoice();
   reminderListeners.forEach((l) => l(reminderPrefs));
+}
+
+/** Android starts OneSignal only once notifications are allowed. iPhone starts it in App.tsx. */
+function connectPushOnAndroid(): void {
+  if (Platform.OS !== 'android') return;
+  void import('./onesignal').then((m) => m.initOneSignal()).catch(() => {});
 }
 
 async function allowed(ask: boolean): Promise<boolean> {
@@ -217,6 +225,7 @@ async function syncBody(people: AlertPerson[], prefs: ReminderPrefs, ask: boolea
     if (!anyOn) return;
     const ok = await allowed(ask);
     if (!ok) return;
+    connectPushOnAndroid();
     // Helpful set: period expected, fertile window, daily mood/log — capped to 2–3/day.
     // Heads-ups are skipped to avoid local + push spam with OneSignal.
     const cycleCount = await scheduleCycle(people, prefs, CYCLE_SLOTS);
